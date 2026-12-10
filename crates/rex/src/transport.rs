@@ -23,7 +23,10 @@ async fn dial(endpoint: &Endpoint) -> Result<BoxIo> {
     let connect_err = |source| Error::Connect { endpoint: endpoint.to_string(), source };
     match endpoint {
         #[cfg(unix)]
-        Endpoint::Unix(path) => Ok(Box::pin(tokio::net::UnixStream::connect(path).await.map_err(connect_err)?)),
+        Endpoint::Unix(path) => {
+            check_socket_path(path).map_err(connect_err)?;
+            Ok(Box::pin(tokio::net::UnixStream::connect(path).await.map_err(connect_err)?))
+        }
         #[cfg(not(unix))]
         Endpoint::Unix(_) => Err(connect_err(std::io::Error::new(
             std::io::ErrorKind::Unsupported,
@@ -35,6 +38,24 @@ async fn dial(endpoint: &Endpoint) -> Result<BoxIo> {
             if *tls { tls_wrap(host, tcp).await.map_err(connect_err) } else { Ok(Box::pin(tcp)) }
         }
     }
+}
+
+/// The longest Unix socket path the platform accepts, in bytes. The OS reports a longer one only
+/// as "invalid argument", so check it first and say what's wrong.
+#[cfg(unix)]
+const MAX_SOCKET_PATH: usize =
+    if cfg!(any(target_os = "macos", target_os = "ios", target_os = "freebsd")) { 103 } else { 107 };
+
+#[cfg(unix)]
+fn check_socket_path(path: &std::path::Path) -> std::io::Result<()> {
+    let len = path.as_os_str().len();
+    if len > MAX_SOCKET_PATH {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            format!("the socket path is {len} bytes, over this platform's limit of {MAX_SOCKET_PATH}"),
+        ));
+    }
+    Ok(())
 }
 
 #[cfg(feature = "tls")]
@@ -76,4 +97,16 @@ pub(crate) async fn open(endpoint: &Endpoint, path: &str, subprotocol: &'static 
         )));
     }
     Ok(ws)
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn long_socket_paths_get_a_clear_error() {
+        let long = Endpoint::Unix(std::path::PathBuf::from(format!("/{}/server.sock", "x".repeat(120))));
+        let err = dial(&long).await.err().expect("a path that long can't connect");
+        assert!(err.to_string().contains("over this platform's limit"), "{err}");
+    }
 }

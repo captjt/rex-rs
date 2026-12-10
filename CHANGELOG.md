@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Connecting through a Unix socket path longer than the platform allows (103 bytes on macOS)
+  fails with an error that says so, instead of the operating system's "invalid argument".
+
 ## 0.1.0 (2026-12-10)
 
 First release, generated from Rex 1.0.1 (API revision 31).
