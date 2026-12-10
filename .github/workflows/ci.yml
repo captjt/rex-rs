@@ -41,23 +41,14 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo test --workspace --all-features
 
-  # GitHub's macOS runners are often out of capacity, and a job that never gets a runner is
-  # cancelled after a wait. So these jobs are advisory: they run on pushes, pull requests, and
-  # weekly without blocking them. Three runner pools (Apple silicon on two macOS versions, and
-  # Intel) are separate queues, so one busy pool doesn't hide a macOS problem.
-  #
-  # Releases are gated on macOS differently: the release workflow requires a passing macOS row
-  # for the version in compat/results.json, which `cargo xtask compat` records on a Mac by running
-  # the live tests against a real Rex server.
+  # macOS on Intel, on every push and pull request. GitHub's Apple silicon runners are often out
+  # of capacity, and a job that never gets a runner is cancelled, which marks the run failed; the
+  # Intel pool has been reliable. Apple silicon runs in macos-arm64.yml, and releases are gated on
+  # a real-server run on a Mac (see release.yml).
   test-macos:
-    name: test (${{ matrix.os }}, advisory)
+    name: test (macos-15-intel)
     if: ${{ !startsWith(github.ref, 'refs/tags/') }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-latest, macos-15, macos-15-intel]
-    runs-on: ${{ matrix.os }}
-    continue-on-error: true
+    runs-on: macos-15-intel
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7

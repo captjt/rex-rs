@@ -1,0 +1,33 @@
+name: macOS (Apple silicon)
+
+# GitHub's Apple silicon macOS runners are often out of capacity, and a job that never gets a
+# runner is cancelled. Running these weekly and on demand, in their own workflow, keeps that from
+# marking pushes failed. Releases don't depend on them: the release workflow requires a passing
+# `cargo xtask compat` run on a Mac, which tests against a real Rex server.
+
+on:
+  schedule:
+    - cron: "23 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  RUSTFLAGS: -D warnings
+
+jobs:
+  test:
+    name: test (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test --workspace --all-features

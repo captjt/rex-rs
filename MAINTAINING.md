@@ -136,9 +136,13 @@ Publishing runs in the `release` environment, which accepts only `v*` tags.
 
 ### macOS
 
-GitHub's macOS runners are often short of capacity: a job that never gets a runner is cancelled.
-So CI's macOS tests are advisory. They run on three runner pools (Apple silicon on macOS 26 and
-15, and Intel on macOS 15) on every push, pull request, and weekly, without blocking anything.
+GitHub's Apple silicon macOS runners are often short of capacity, and a job that never gets a
+runner is cancelled, which marks its run failed. So:
+
+- CI tests macOS on Intel (`macos-15-intel`) on every push and pull request; that pool has been
+  reliable.
+- Apple silicon runs in `.github/workflows/macos-arm64.yml`, weekly and on demand
+  (`gh workflow run macos-arm64.yml`), where a missing runner doesn't mark a push failed.
 
 A release is gated on macOS by the compatibility matrix instead: the workflow publishes only if
 `compat/results.json` has a macOS result for the version with every live test passing. That
