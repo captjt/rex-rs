@@ -1,0 +1,17 @@
+# Changelog
+
+## 0.1.0 (unreleased)
+
+First release, generated from Rex 1.0.1 (API revision 31).
+
+- Typed params and results for every core method and block method, typed server, session and
+  block events, and typed flavor options, generated from the server's schema.
+- The control connection: typed and raw calls, events with sequence numbers, reconnecting with
+  the client's reconnect token, keepalive pings.
+- Data connections: terminal output streams with Rex's messages split out, resuming after a
+  dropped connection, and byte streams.
+- `Terminal` for typing into terminals, reading their screens, and waiting for text, quiet, or
+  exit.
+- File transfers through terminals and filesystem blocks, and TCP forwarding through tunnel
+  blocks.
+- `testing::MockServer`, an in-process server for tests.

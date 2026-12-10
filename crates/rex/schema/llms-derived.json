@@ -1,0 +1,1658 @@
+{
+  "api_revision": 31,
+  "ordered_methods": [
+    "block.close",
+    "block.event",
+    "client.action",
+    "client.key",
+    "client.undo_close",
+    "focus_history.reverse",
+    "session.close_layer",
+    "session.close_window",
+    "session.detach_block",
+    "session.disown_block",
+    "session.float_block",
+    "session.focus_block",
+    "session.focus_direction",
+    "session.focus_next_pane",
+    "session.focus_next_window",
+    "session.focus_previous_pane",
+    "session.focus_previous_window",
+    "session.focus_window",
+    "session.move_block",
+    "session.move_window",
+    "session.new_layer",
+    "session.new_split",
+    "session.new_window",
+    "session.own_block",
+    "session.set_layer_state",
+    "session.swap_blocks",
+    "session.transfer_window",
+    "session.zoom_block"
+  ],
+  "events": [
+    {
+      "name": "client_call_requested",
+      "scope": "server",
+      "description": "Sent to ask the client to call a method on another server, for an action this connection started with client.action. Make the call, then answer with client.reply and the same call_id, even if the call fails.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "call_id": {
+            "type": "string",
+            "description": "The ID to send back to client.reply. A connection never reuses one."
+          },
+          "server": {
+            "type": "string",
+            "description": "The server to call, by the id the client gave it in the servers list of client.action."
+          },
+          "method": {
+            "type": "string",
+            "description": "The method to call, such as session.set_label."
+          },
+          "args": {
+            "description": "The method's arguments. Left out when there are none."
+          }
+        },
+        "required": [
+          "call_id",
+          "server",
+          "method"
+        ]
+      }
+    },
+    {
+      "name": "client_changed",
+      "scope": "server",
+      "description": "Sent when a client changes its label or its actions, or reconnects and describes itself differently. Only connections that set event_scope to all in session.attach_all or session.bootstrap receive it.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "client": {
+            "type": "object",
+            "description": "The client as it is now.",
+            "properties": {
+              "client_id": {
+                "type": "string",
+                "description": "The client's ID. It stays the same when the client reconnects."
+              },
+              "info": {
+                "type": "object",
+                "description": "What the client says about itself, such as its name and version, for showing to people. Left out if it said nothing.",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "description": "What sort of program the client is: app, cli, agent, or other. Left out if the client didn't say. Treat a kind you don't know as other."
+                  },
+                  "platform": {
+                    "type": "string",
+                    "description": "What the client runs on: macos, ios, linux, windows, freebsd, web, or other. Left out if the client didn't say. Treat a platform you don't know as other."
+                  },
+                  "name": {
+                    "type": "string",
+                    "description": "The program's name, such as Rex.app or rex. If it is longer than 256 bytes, the server keeps only the first 256."
+                  },
+                  "version": {
+                    "type": "string",
+                    "description": "The program's version, as the program prints it, such as 1.6.0. If it is longer than 256 bytes, the server keeps only the first 256."
+                  },
+                  "label": {
+                    "type": "string",
+                    "description": "The client's label, such as studio. Two clients can share a label."
+                  }
+                }
+              },
+              "principal": {
+                "type": "object",
+                "description": "Who the client is, as the server identified it when it accepted the connection.",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "description": "How the server identified the client: 'peer' (Unix socket credentials), 'windows_peer' (named pipe credentials), 'tailscale' (a Tailscale login), 'paired_device' (a paired device), or 'anonymous' (not identified). Show a kind you don't know by its name."
+                  },
+                  "transport": {
+                    "type": "string",
+                    "description": "How the client first reached Rex: 'unix', 'named_pipe', 'tcp', 'tailscale', or 'pairing'. A login server passes it on unchanged. Show a transport you don't know by its name."
+                  },
+                  "display": {
+                    "type": "string",
+                    "description": "A readable name for the client, such as uid 501 or alice@example.com. It can be out of date or shared, so compare uid, sid, or user_id instead."
+                  },
+                  "remote_addr": {
+                    "type": "string",
+                    "description": "The client's network address. Left out when there is none, such as on a Unix socket."
+                  },
+                  "uid": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ],
+                    "description": "The client's Unix user ID. Only for kind peer."
+                  },
+                  "gid": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ],
+                    "description": "The client's Unix group ID. Only for kind peer."
+                  },
+                  "pid": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ],
+                    "description": "The client's process ID when it connected, for kind peer or windows_peer, if known. Process IDs are reused, so use it only for debugging."
+                  },
+                  "sid": {
+                    "type": "string",
+                    "description": "The client's Windows security identifier, which survives account renames. Only for kind windows_peer."
+                  },
+                  "user_id": {
+                    "type": "string",
+                    "description": "The Tailscale user ID that owns the client's device. Only for kind tailscale. Check tags before treating it as a person."
+                  },
+                  "login_name": {
+                    "type": "string",
+                    "description": "The client's Tailscale login name, usually an email address. For display only."
+                  },
+                  "node": {
+                    "type": "string",
+                    "description": "The name of the client's Tailscale device. Only for kind tailscale."
+                  },
+                  "tags": {
+                    "type": [
+                      "array",
+                      "null"
+                    ],
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "The Tailscale tags of the client's device. Any tag means the client is a machine, such as a CI runner, not a person."
+                  },
+                  "path": {
+                    "type": [
+                      "array",
+                      "null"
+                    ],
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "The route the client took to this server, for troubleshooting. Entries include 'tailscale' (built-in Tailscale), 'tailnet' and 'tailnet-serve' (the machine's own Tailscale), and 'login-server' (passed on by a login server)."
+                  }
+                },
+                "required": [
+                  "kind",
+                  "transport",
+                  "display"
+                ]
+              },
+              "connected_at": {
+                "type": "string",
+                "description": "When the client first connected, as an RFC 3339 timestamp. It doesn't change when the client reconnects."
+              },
+              "connection_state": {
+                "type": "string",
+                "description": "Whether the client has a connection: connected, or lost if it dropped and the client may still reconnect. Treat a missing or unknown value as connected."
+              },
+              "connection_lost_at": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "When the server noticed the connection drop, as an RFC 3339 timestamp. Set only while connection_state is lost."
+              },
+              "session_ids": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "type": "string"
+                },
+                "description": "The sessions the client attached to with session.attach or session.bootstrap, sorted by ID. Left out if there are none."
+              }
+            },
+            "required": [
+              "client_id",
+              "principal",
+              "connected_at"
+            ]
+          }
+        },
+        "required": [
+          "client"
+        ]
+      }
+    },
+    {
+      "name": "client_joined",
+      "scope": "server",
+      "description": "Sent when a new client connects to the server, but not when a client reconnects after its connection drops. Only connections that set event_scope to all in session.attach_all or session.bootstrap receive it.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "client": {
+            "type": "object",
+            "description": "The client that connected.",
+            "properties": {
+              "client_id": {
+                "type": "string",
+                "description": "The client's ID. It stays the same when the client reconnects."
+              },
+              "info": {
+                "type": "object",
+                "description": "What the client says about itself, such as its name and version, for showing to people. Left out if it said nothing.",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "description": "What sort of program the client is: app, cli, agent, or other. Left out if the client didn't say. Treat a kind you don't know as other."
+                  },
+                  "platform": {
+                    "type": "string",
+                    "description": "What the client runs on: macos, ios, linux, windows, freebsd, web, or other. Left out if the client didn't say. Treat a platform you don't know as other."
+                  },
+                  "name": {
+                    "type": "string",
+                    "description": "The program's name, such as Rex.app or rex. If it is longer than 256 bytes, the server keeps only the first 256."
+                  },
+                  "version": {
+                    "type": "string",
+                    "description": "The program's version, as the program prints it, such as 1.6.0. If it is longer than 256 bytes, the server keeps only the first 256."
+                  },
+                  "label": {
+                    "type": "string",
+                    "description": "The client's label, such as studio. Two clients can share a label."
+                  }
+                }
+              },
+              "principal": {
+                "type": "object",
+                "description": "Who the client is, as the server identified it when it accepted the connection.",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "description": "How the server identified the client: 'peer' (Unix socket credentials), 'windows_peer' (named pipe credentials), 'tailscale' (a Tailscale login), 'paired_device' (a paired device), or 'anonymous' (not identified). Show a kind you don't know by its name."
+                  },
+                  "transport": {
+                    "type": "string",
+                    "description": "How the client first reached Rex: 'unix', 'named_pipe', 'tcp', 'tailscale', or 'pairing'. A login server passes it on unchanged. Show a transport you don't know by its name."
+                  },
+                  "display": {
+                    "type": "string",
+                    "description": "A readable name for the client, such as uid 501 or alice@example.com. It can be out of date or shared, so compare uid, sid, or user_id instead."
+                  },
+                  "remote_addr": {
+                    "type": "string",
+                    "description": "The client's network address. Left out when there is none, such as on a Unix socket."
+                  },
+                  "uid": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ],
+                    "description": "The client's Unix user ID. Only for kind peer."
+                  },
+                  "gid": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ],
+                    "description": "The client's Unix group ID. Only for kind peer."
+                  },
+                  "pid": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ],
+                    "description": "The client's process ID when it connected, for kind peer or windows_peer, if known. Process IDs are reused, so use it only for debugging."
+                  },
+                  "sid": {
+                    "type": "string",
+                    "description": "The client's Windows security identifier, which survives account renames. Only for kind windows_peer."
+                  },
+                  "user_id": {
+                    "type": "string",
+                    "description": "The Tailscale user ID that owns the client's device. Only for kind tailscale. Check tags before treating it as a person."
+                  },
+                  "login_name": {
+                    "type": "string",
+                    "description": "The client's Tailscale login name, usually an email address. For display only."
+                  },
+                  "node": {
+                    "type": "string",
+                    "description": "The name of the client's Tailscale device. Only for kind tailscale."
+                  },
+                  "tags": {
+                    "type": [
+                      "array",
+                      "null"
+                    ],
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "The Tailscale tags of the client's device. Any tag means the client is a machine, such as a CI runner, not a person."
+                  },
+                  "path": {
+                    "type": [
+                      "array",
+                      "null"
+                    ],
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "The route the client took to this server, for troubleshooting. Entries include 'tailscale' (built-in Tailscale), 'tailnet' and 'tailnet-serve' (the machine's own Tailscale), and 'login-server' (passed on by a login server)."
+                  }
+                },
+                "required": [
+                  "kind",
+                  "transport",
+                  "display"
+                ]
+              },
+              "connected_at": {
+                "type": "string",
+                "description": "When the client first connected, as an RFC 3339 timestamp. It doesn't change when the client reconnects."
+              },
+              "connection_state": {
+                "type": "string",
+                "description": "Whether the client has a connection: connected, or lost if it dropped and the client may still reconnect. Treat a missing or unknown value as connected."
+              },
+              "connection_lost_at": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "When the server noticed the connection drop, as an RFC 3339 timestamp. Set only while connection_state is lost."
+              },
+              "session_ids": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "type": "string"
+                },
+                "description": "The sessions the client attached to with session.attach or session.bootstrap, sorted by ID. Left out if there are none."
+              }
+            },
+            "required": [
+              "client_id",
+              "principal",
+              "connected_at"
+            ]
+          }
+        },
+        "required": [
+          "client"
+        ]
+      }
+    },
+    {
+      "name": "client_left",
+      "scope": "server",
+      "description": "Sent when a client leaves the server because it closed its connection, or because its connection dropped and it didn't reconnect within 60 seconds. Only connections that set event_scope to all in session.attach_all or session.bootstrap receive it.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "client_id": {
+            "type": "string",
+            "description": "The client that left."
+          }
+        },
+        "required": [
+          "client_id"
+        ]
+      }
+    },
+    {
+      "name": "client_perform_requested",
+      "scope": "server",
+      "description": "Sent to ask the client to perform one of its actions for a client.perform call. Answer quickly with client.reply and the same call_id, because the caller is waiting and later requests to this client wait behind this one.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "call_id": {
+            "type": "string",
+            "description": "The ID to send back to client.reply. A connection never reuses one."
+          },
+          "action": {
+            "type": "string",
+            "description": "The name of the action to perform."
+          },
+          "args": {
+            "description": "The action's arguments, as a JSON object. Left out if the request had none."
+          },
+          "origin": {
+            "type": "string",
+            "description": "What caused the request, as the requester gave it, such as key or cli. Empty means api."
+          },
+          "session_id": {
+            "type": "string",
+            "description": "The session the action applies to, if the request named one. The server hasn't checked it."
+          },
+          "block_id": {
+            "type": "string",
+            "description": "The block the action applies to, if the request named one. The server hasn't checked it."
+          },
+          "requester": {
+            "type": "object",
+            "description": "The client that sent the request. The server fills this in from the requester's connection, so it can't be faked.",
+            "properties": {
+              "client_id": {
+                "type": "string",
+                "description": "The client's ID."
+              },
+              "info": {
+                "type": "object",
+                "description": "What that client says about itself, for showing to people. Use principal, not this, to decide what to allow. Left out if it said nothing.",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "description": "What sort of program the client is: app, cli, agent, or other. Left out if the client didn't say. Treat a kind you don't know as other."
+                  },
+                  "platform": {
+                    "type": "string",
+                    "description": "What the client runs on: macos, ios, linux, windows, freebsd, web, or other. Left out if the client didn't say. Treat a platform you don't know as other."
+                  },
+                  "name": {
+                    "type": "string",
+                    "description": "The program's name, such as Rex.app or rex. If it is longer than 256 bytes, the server keeps only the first 256."
+                  },
+                  "version": {
+                    "type": "string",
+                    "description": "The program's version, as the program prints it, such as 1.6.0. If it is longer than 256 bytes, the server keeps only the first 256."
+                  },
+                  "label": {
+                    "type": "string",
+                    "description": "The client's label, such as studio. Two clients can share a label."
+                  }
+                }
+              },
+              "principal": {
+                "type": "object",
+                "description": "Who that client is, as the server identified it when it accepted the connection.",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "description": "How the server identified the client: 'peer' (Unix socket credentials), 'windows_peer' (named pipe credentials), 'tailscale' (a Tailscale login), 'paired_device' (a paired device), or 'anonymous' (not identified). Show a kind you don't know by its name."
+                  },
+                  "transport": {
+                    "type": "string",
+                    "description": "How the client first reached Rex: 'unix', 'named_pipe', 'tcp', 'tailscale', or 'pairing'. A login server passes it on unchanged. Show a transport you don't know by its name."
+                  },
+                  "display": {
+                    "type": "string",
+                    "description": "A readable name for the client, such as uid 501 or alice@example.com. It can be out of date or shared, so compare uid, sid, or user_id instead."
+                  },
+                  "remote_addr": {
+                    "type": "string",
+                    "description": "The client's network address. Left out when there is none, such as on a Unix socket."
+                  },
+                  "uid": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ],
+                    "description": "The client's Unix user ID. Only for kind peer."
+                  },
+                  "gid": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ],
+                    "description": "The client's Unix group ID. Only for kind peer."
+                  },
+                  "pid": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ],
+                    "description": "The client's process ID when it connected, for kind peer or windows_peer, if known. Process IDs are reused, so use it only for debugging."
+                  },
+                  "sid": {
+                    "type": "string",
+                    "description": "The client's Windows security identifier, which survives account renames. Only for kind windows_peer."
+                  },
+                  "user_id": {
+                    "type": "string",
+                    "description": "The Tailscale user ID that owns the client's device. Only for kind tailscale. Check tags before treating it as a person."
+                  },
+                  "login_name": {
+                    "type": "string",
+                    "description": "The client's Tailscale login name, usually an email address. For display only."
+                  },
+                  "node": {
+                    "type": "string",
+                    "description": "The name of the client's Tailscale device. Only for kind tailscale."
+                  },
+                  "tags": {
+                    "type": [
+                      "array",
+                      "null"
+                    ],
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "The Tailscale tags of the client's device. Any tag means the client is a machine, such as a CI runner, not a person."
+                  },
+                  "path": {
+                    "type": [
+                      "array",
+                      "null"
+                    ],
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "The route the client took to this server, for troubleshooting. Entries include 'tailscale' (built-in Tailscale), 'tailnet' and 'tailnet-serve' (the machine's own Tailscale), and 'login-server' (passed on by a login server)."
+                  }
+                },
+                "required": [
+                  "kind",
+                  "transport",
+                  "display"
+                ]
+              }
+            },
+            "required": [
+              "client_id",
+              "principal"
+            ]
+          }
+        },
+        "required": [
+          "call_id",
+          "action",
+          "requester"
+        ]
+      }
+    },
+    {
+      "name": "client_performed",
+      "scope": "server",
+      "description": "Sent when a client.perform call to an existing client ends, whether or not the client performed the action. Only connections that set event_scope to all in session.attach_all or session.bootstrap receive it.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "client_id": {
+            "type": "string",
+            "description": "The client that was asked."
+          },
+          "action": {
+            "type": "string",
+            "description": "The name of the action the request asked for."
+          },
+          "requester": {
+            "type": "object",
+            "description": "The client that sent the request.",
+            "properties": {
+              "client_id": {
+                "type": "string",
+                "description": "The client's ID."
+              },
+              "info": {
+                "type": "object",
+                "description": "What that client says about itself, for showing to people. Use principal, not this, to decide what to allow. Left out if it said nothing.",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "description": "What sort of program the client is: app, cli, agent, or other. Left out if the client didn't say. Treat a kind you don't know as other."
+                  },
+                  "platform": {
+                    "type": "string",
+                    "description": "What the client runs on: macos, ios, linux, windows, freebsd, web, or other. Left out if the client didn't say. Treat a platform you don't know as other."
+                  },
+                  "name": {
+                    "type": "string",
+                    "description": "The program's name, such as Rex.app or rex. If it is longer than 256 bytes, the server keeps only the first 256."
+                  },
+                  "version": {
+                    "type": "string",
+                    "description": "The program's version, as the program prints it, such as 1.6.0. If it is longer than 256 bytes, the server keeps only the first 256."
+                  },
+                  "label": {
+                    "type": "string",
+                    "description": "The client's label, such as studio. Two clients can share a label."
+                  }
+                }
+              },
+              "principal": {
+                "type": "object",
+                "description": "Who that client is, as the server identified it when it accepted the connection.",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "description": "How the server identified the client: 'peer' (Unix socket credentials), 'windows_peer' (named pipe credentials), 'tailscale' (a Tailscale login), 'paired_device' (a paired device), or 'anonymous' (not identified). Show a kind you don't know by its name."
+                  },
+                  "transport": {
+                    "type": "string",
+                    "description": "How the client first reached Rex: 'unix', 'named_pipe', 'tcp', 'tailscale', or 'pairing'. A login server passes it on unchanged. Show a transport you don't know by its name."
+                  },
+                  "display": {
+                    "type": "string",
+                    "description": "A readable name for the client, such as uid 501 or alice@example.com. It can be out of date or shared, so compare uid, sid, or user_id instead."
+                  },
+                  "remote_addr": {
+                    "type": "string",
+                    "description": "The client's network address. Left out when there is none, such as on a Unix socket."
+                  },
+                  "uid": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ],
+                    "description": "The client's Unix user ID. Only for kind peer."
+                  },
+                  "gid": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ],
+                    "description": "The client's Unix group ID. Only for kind peer."
+                  },
+                  "pid": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ],
+                    "description": "The client's process ID when it connected, for kind peer or windows_peer, if known. Process IDs are reused, so use it only for debugging."
+                  },
+                  "sid": {
+                    "type": "string",
+                    "description": "The client's Windows security identifier, which survives account renames. Only for kind windows_peer."
+                  },
+                  "user_id": {
+                    "type": "string",
+                    "description": "The Tailscale user ID that owns the client's device. Only for kind tailscale. Check tags before treating it as a person."
+                  },
+                  "login_name": {
+                    "type": "string",
+                    "description": "The client's Tailscale login name, usually an email address. For display only."
+                  },
+                  "node": {
+                    "type": "string",
+                    "description": "The name of the client's Tailscale device. Only for kind tailscale."
+                  },
+                  "tags": {
+                    "type": [
+                      "array",
+                      "null"
+                    ],
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "The Tailscale tags of the client's device. Any tag means the client is a machine, such as a CI runner, not a person."
+                  },
+                  "path": {
+                    "type": [
+                      "array",
+                      "null"
+                    ],
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "The route the client took to this server, for troubleshooting. Entries include 'tailscale' (built-in Tailscale), 'tailnet' and 'tailnet-serve' (the machine's own Tailscale), and 'login-server' (passed on by a login server)."
+                  }
+                },
+                "required": [
+                  "kind",
+                  "transport",
+                  "display"
+                ]
+              }
+            },
+            "required": [
+              "client_id",
+              "principal"
+            ]
+          },
+          "outcome": {
+            "type": "string",
+            "description": "How it ended: performed, refused (turned down without trying), failed (any other error), or timeout (no answer in time). Treat a value you don't know as failed."
+          },
+          "error": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "Why the action wasn't performed. Set for every outcome except performed.",
+            "properties": {
+              "code": {
+                "type": "string",
+                "description": "The kind of failure, as an error code such as not_found, refused, or internal."
+              },
+              "message": {
+                "type": "string",
+                "description": "What went wrong, written for people. In client.reply, a message longer than 4096 bytes is shortened and ends with an ellipsis."
+              }
+            },
+            "required": [
+              "code",
+              "message"
+            ]
+          }
+        },
+        "required": [
+          "client_id",
+          "action",
+          "requester",
+          "outcome"
+        ]
+      }
+    },
+    {
+      "name": "client_prompt_ended",
+      "scope": "server",
+      "description": "Sent when a prompt that this client is showing ends without this client's answer, such as when another client answers it or its timeout passes. Close the prompt with this call_id, whatever the reason. A later client.reply for it fails with not_found.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "call_id": {
+            "type": "string",
+            "description": "The call_id of the client_prompt_requested event whose prompt ended."
+          },
+          "reason": {
+            "type": "string",
+            "description": "Why the prompt ended: answered if another client answered or cancelled it, timeout if its timeout passed, or cancelled if the action stopped waiting. Close the prompt for any reason, including one you don't know."
+          }
+        },
+        "required": [
+          "call_id",
+          "reason"
+        ]
+      }
+    },
+    {
+      "name": "client_prompt_requested",
+      "scope": "server",
+      "description": "Sent to ask the client to put a question to the person using it, for an action from the configuration file that called rex.ui. Every connected app that can show the prompt receives it, and the first answer wins. Show the prompt, then answer with client.reply and the same call_id once the person answers or closes it. If client_prompt_ended arrives for the call_id first, close the prompt without answering.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "call_id": {
+            "type": "string",
+            "description": "The ID to send back to client.reply. A connection never reuses one. Each client that shows the same prompt receives its own."
+          },
+          "action": {
+            "type": "string",
+            "description": "The name of the action that asks, as rex.action defined it. Show it, or the title client.keymap lists for it, so the person knows what the question is for. Left out when unknown."
+          },
+          "prompt": {
+            "type": "object",
+            "description": "The question to show.",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "description": "What the prompt asks for: input for a line of text, or pick for a choice from items. Answer not_supported for a kind you don't know."
+              },
+              "title": {
+                "type": "string",
+                "description": "A short name for the question, such as Branch name. Show it where the person can see what is being asked."
+              },
+              "placeholder": {
+                "type": "string",
+                "description": "The hint to show in the text field while it is empty."
+              },
+              "value": {
+                "type": "string",
+                "description": "The text the field starts with, for the person to edit."
+              },
+              "confirm": {
+                "type": "string",
+                "description": "The label of the control that submits the answer, such as Stage. Left out when the client should choose one."
+              },
+              "multiple": {
+                "type": "boolean",
+                "description": "True when the person may choose any number of items, including none. Only for pick."
+              },
+              "allow_other": {
+                "type": "boolean",
+                "description": "True when the person may answer with typed text instead of an item. Only for pick without multiple."
+              },
+              "items": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "description": "Identifies the item in the answer. Unique within the prompt."
+                    },
+                    "title": {
+                      "type": "string",
+                      "description": "The item's main text."
+                    },
+                    "subtitle": {
+                      "type": "string",
+                      "description": "A second, quieter line of text."
+                    },
+                    "icon": {
+                      "type": "string",
+                      "description": "A picture for the item, by name: document, folder, branch, terminal, code, server, database, package, globe, link, person, tag, clock, star, gear or plus. Show a generic picture for a name you don't know."
+                    },
+                    "detail": {
+                      "type": "string",
+                      "description": "Short text for the far end of the row, such as a file's status."
+                    },
+                    "selected": {
+                      "type": "boolean",
+                      "description": "True when the item starts out chosen. Only with multiple."
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "title"
+                  ]
+                },
+                "description": "The choices, in the order to show them. Only for pick."
+              }
+            },
+            "required": [
+              "kind",
+              "title"
+            ]
+          },
+          "timeout_ms": {
+            "type": "integer",
+            "description": "How long the server waits for the answer, in milliseconds from when it sent the event. Stop showing the prompt after that."
+          }
+        },
+        "required": [
+          "call_id",
+          "prompt",
+          "timeout_ms"
+        ]
+      }
+    },
+    {
+      "name": "client_script_events_dropped",
+      "scope": "server",
+      "description": "Sent when the Lua scripts that a client loaded with client.set_script fall behind and miss events from a session. Later misses aren't reported until the scripts catch up. The client receives it if it's attached to that session, and so do connections that set event_scope to all.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "session_id": {
+            "type": "string",
+            "description": "The session whose events the scripts missed."
+          },
+          "client_id": {
+            "type": "string",
+            "description": "The client whose scripts fell behind."
+          },
+          "event_name": {
+            "type": "string",
+            "description": "The first event the scripts missed, by the name rex.on uses for it, such as block_closed or com.superlogical.terminal.bell."
+          }
+        },
+        "required": [
+          "session_id",
+          "client_id",
+          "event_name"
+        ]
+      }
+    },
+    {
+      "name": "event_dropped",
+      "scope": "server",
+      "description": "Sent in place of an event that was too large to send, with the sequence number that event would have had. Fetch again whatever the dropped event would have changed: the session named by session_id, or if there is none, the server-wide state that event_type is about.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "event_type": {
+            "type": "string",
+            "description": "The type of the dropped event, such as hosts_changed. If the event was about one session, this is the type of the event inside session_event, such as block_event."
+          },
+          "session_id": {
+            "type": "string",
+            "description": "The session the dropped event was about. Left out for an event about the whole server."
+          },
+          "block_id": {
+            "type": "string",
+            "description": "For a dropped block_event, the block that sent it."
+          },
+          "creator_name": {
+            "type": "string",
+            "description": "For a dropped block_event, the creator that made the block."
+          },
+          "block_event_name": {
+            "type": "string",
+            "description": "For a dropped block_event, the event's name, as the block's creator lists it."
+          },
+          "size": {
+            "type": "integer",
+            "description": "The size of the dropped event in bytes, not counting the control message around it."
+          }
+        },
+        "required": [
+          "event_type",
+          "size"
+        ]
+      }
+    },
+    {
+      "name": "hosts_changed",
+      "scope": "server",
+      "description": "Sent to every client when the server's host list changes, such as after hosts.put, hosts.remove, or server.config_reload. Call hosts.list for the new list, unless your last result from it has the same hash.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "hash": {
+            "type": "string",
+            "description": "Identifies the new host list. If your last hosts.list result has the same hash, you already have this list."
+          }
+        },
+        "required": [
+          "hash"
+        ]
+      }
+    },
+    {
+      "name": "keymap_changed",
+      "scope": "server",
+      "description": "Sent to every client after server.config_reload reads the configuration file again, which may change any client's keymap. Call client.keymap again, unless your last result from this server has the same hash.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "generation": {
+            "type": "integer",
+            "description": "How many times the server has loaded its configuration file since it started, counting this load. The next client.keymap result reports the same number in config.generation, unless the server loads the file again first."
+          },
+          "hash": {
+            "type": "string",
+            "description": "The hash of the configuration file just loaded, as client.keymap reports it in config.hash. If your last client.keymap result from this server has the same hash, your keymap is unchanged."
+          }
+        },
+        "required": [
+          "generation",
+          "hash"
+        ]
+      }
+    },
+    {
+      "name": "session_created",
+      "scope": "server",
+      "description": "Sent when a session is created. Connections that called session.attach_all or session.bootstrap receive it.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "session": {
+            "type": "object",
+            "description": "The new session, as session.list reports it.",
+            "properties": {
+              "session_id": {
+                "type": "string",
+                "description": "The session's ID."
+              },
+              "label": {
+                "type": "string",
+                "description": "The session's label."
+              }
+            },
+            "required": [
+              "session_id",
+              "label"
+            ]
+          }
+        },
+        "required": [
+          "session"
+        ]
+      }
+    },
+    {
+      "name": "session_destroyed",
+      "scope": "server",
+      "description": "Sent when a session is destroyed. It is the last event about that session, except that a client_script_events_dropped event for it can still follow. It reaches connections attached to the session as well as those that called session.attach_all or session.bootstrap.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "session_id": {
+            "type": "string",
+            "description": "The session that was destroyed."
+          }
+        },
+        "required": [
+          "session_id"
+        ]
+      }
+    },
+    {
+      "name": "session_moved",
+      "scope": "server",
+      "description": "Sent when a session moves to a new place in the order that session.list returns. Connections that called session.attach_all or session.bootstrap receive it.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "session_id": {
+            "type": "string",
+            "description": "The session that moved."
+          },
+          "before_session_id": {
+            "type": "string",
+            "description": "The session that now comes directly after the one that moved. Left out when the moved session is now last."
+          }
+        },
+        "required": [
+          "session_id"
+        ]
+      }
+    },
+    {
+      "name": "tailscale_status_changed",
+      "scope": "server",
+      "description": "Sent when the server's Tailscale status changes, with the complete new status. Only connections that called session.attach_all or session.bootstrap receive it.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "string",
+            "description": "Why built-in Tailscale turned off after its HTTPS listener failed. The next enable clears it."
+          },
+          "state": {
+            "type": "string",
+            "description": "'disabled' (off), 'starting', 'needs_login' (see auth_url), 'needs_machine_approval' (a tailnet admin must approve the device), or 'running' (on the tailnet). Treat a value you don't know as 'starting'."
+          },
+          "dns_name": {
+            "type": "string",
+            "description": "The device's MagicDNS name, such as rex.tail1234.ts.net. Left out until known."
+          },
+          "auth_url": {
+            "type": "string",
+            "description": "The link to open to sign the device in to Tailscale. Present while state is needs_login, once Tailscale has made the link."
+          },
+          "account": {
+            "type": "object",
+            "description": "The Tailscale account that signed the device in. Left out until Tailscale reports it.",
+            "properties": {
+              "login_name": {
+                "type": "string",
+                "description": "The Tailscale login name, usually an email address. For display only, because it can change."
+              }
+            },
+            "required": [
+              "login_name"
+            ]
+          },
+          "tailnet_name": {
+            "type": "string",
+            "description": "The tailnet's display name, or its domain if it has none. Left out until known."
+          },
+          "allow_tailnet_members": {
+            "type": "boolean",
+            "description": "True if anyone your tailnet's access rules allow may connect. False lets in only the Tailscale user who signed the device in."
+          },
+          "tags": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "The Tailscale tags the device has, such as tag:rex. A tagged device has no owner. Left out when it has none."
+          },
+          "https": {
+            "type": "object",
+            "description": "The state of the device's HTTPS listener. Left out while built-in Tailscale is off, and by older servers.",
+            "properties": {
+              "state": {
+                "type": "string",
+                "description": "'pending' until the HTTPS listener is ready, then 'available'. The server is reachable over the tailnet only when available. Treat a value you don't know as 'pending'."
+              },
+              "url": {
+                "type": "string",
+                "description": "The server's address on the tailnet, such as https://rex.tail1234.ts.net. Present once HTTPS is available and the device's name is known."
+              }
+            },
+            "required": [
+              "state"
+            ]
+          },
+          "control_url": {
+            "type": "string",
+            "description": "The control server the device uses, such as a Headscale server. Left out for Tailscale's own, while built-in Tailscale is off, and by older servers."
+          }
+        },
+        "required": [
+          "state",
+          "allow_tailnet_members"
+        ]
+      }
+    },
+    {
+      "name": "active_window_changed",
+      "scope": "session",
+      "description": "Sent when the session's active window changes. The window_id field names the new active window, and is left out when the session has no windows. This is a session event.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "window_id": {
+            "type": "string",
+            "description": "The new active window. Left out when the session has no windows."
+          }
+        }
+      }
+    },
+    {
+      "name": "block_closed",
+      "scope": "session",
+      "description": "Sent when a block closes and leaves the session, including when the session is destroyed. API calls that name the block fail from then on, though the block may still be shutting down. This is a session event.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "block_id": {
+            "type": "string",
+            "description": "The block that closed."
+          }
+        },
+        "required": [
+          "block_id"
+        ]
+      }
+    },
+    {
+      "name": "block_created",
+      "scope": "session",
+      "description": "Sent when a block joins the session. API calls can name the block from then on, though it may not be placed in a window yet. This is a session event.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "block_id": {
+            "type": "string",
+            "description": "The new block's ID."
+          }
+        },
+        "required": [
+          "block_id"
+        ]
+      }
+    },
+    {
+      "name": "block_event",
+      "scope": "session",
+      "description": "Sent when a block sends one of the events that its creator lists in block_creator.list, such as a terminal's bell. Only connections attached to the session, or that set event_scope to all, receive it. This is a session event.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "block_id": {
+            "type": "string",
+            "description": "The block that sent the event."
+          },
+          "creator_name": {
+            "type": "string",
+            "description": "The creator that made the block, such as com.superlogical.terminal."
+          },
+          "name": {
+            "type": "string",
+            "description": "The event's name, as the creator lists it, such as bell."
+          },
+          "payload": {
+            "description": "The event's fields, in the shape the creator lists for it. Left out when the event has none."
+          }
+        },
+        "required": [
+          "block_id",
+          "name"
+        ]
+      }
+    },
+    {
+      "name": "block_owner_changed",
+      "scope": "session",
+      "description": "Sent when a block's owner changes, with the new owner, the previous one, and why. It isn't sent when a block closes, because block_closed already says the owner is gone. This is a session event.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "block_id": {
+            "type": "string",
+            "description": "The block whose owner changed."
+          },
+          "owner": {
+            "type": "string",
+            "description": "The client that owns the block now. Left out when the block no longer has an owner."
+          },
+          "previous": {
+            "type": "string",
+            "description": "The client that owned the block before. Left out when the block had no owner."
+          },
+          "reason": {
+            "type": "string",
+            "description": "Why the owner changed: 'create' (the new owner created the block), 'take' or 'request' (the new owner called session.own_block with that mode), 'disown' (the previous owner called session.disown_block), 'lost' (the previous owner's connection dropped), 'disconnect' (the previous owner detached from the session), or 'restore' (the owner reconnected and got the block back). Ignore a value you don't know."
+          }
+        },
+        "required": [
+          "block_id"
+        ]
+      }
+    },
+    {
+      "name": "client_connected",
+      "scope": "session",
+      "description": "Sent when a client attaches to the session, with the same client_id, principal, and connected_at that session.list_clients reports for it. This is a session event.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "client_id": {
+            "type": "string",
+            "description": "The client that attached."
+          },
+          "principal": {
+            "type": "object",
+            "description": "Who the client is, as the server identified it when it accepted the connection.",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "description": "How the server identified the client: 'peer' (Unix socket credentials), 'windows_peer' (named pipe credentials), 'tailscale' (a Tailscale login), 'paired_device' (a paired device), or 'anonymous' (not identified). Show a kind you don't know by its name."
+              },
+              "transport": {
+                "type": "string",
+                "description": "How the client first reached Rex: 'unix', 'named_pipe', 'tcp', 'tailscale', or 'pairing'. A login server passes it on unchanged. Show a transport you don't know by its name."
+              },
+              "display": {
+                "type": "string",
+                "description": "A readable name for the client, such as uid 501 or alice@example.com. It can be out of date or shared, so compare uid, sid, or user_id instead."
+              },
+              "remote_addr": {
+                "type": "string",
+                "description": "The client's network address. Left out when there is none, such as on a Unix socket."
+              },
+              "uid": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "description": "The client's Unix user ID. Only for kind peer."
+              },
+              "gid": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "description": "The client's Unix group ID. Only for kind peer."
+              },
+              "pid": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "description": "The client's process ID when it connected, for kind peer or windows_peer, if known. Process IDs are reused, so use it only for debugging."
+              },
+              "sid": {
+                "type": "string",
+                "description": "The client's Windows security identifier, which survives account renames. Only for kind windows_peer."
+              },
+              "user_id": {
+                "type": "string",
+                "description": "The Tailscale user ID that owns the client's device. Only for kind tailscale. Check tags before treating it as a person."
+              },
+              "login_name": {
+                "type": "string",
+                "description": "The client's Tailscale login name, usually an email address. For display only."
+              },
+              "node": {
+                "type": "string",
+                "description": "The name of the client's Tailscale device. Only for kind tailscale."
+              },
+              "tags": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "type": "string"
+                },
+                "description": "The Tailscale tags of the client's device. Any tag means the client is a machine, such as a CI runner, not a person."
+              },
+              "path": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "type": "string"
+                },
+                "description": "The route the client took to this server, for troubleshooting. Entries include 'tailscale' (built-in Tailscale), 'tailnet' and 'tailnet-serve' (the machine's own Tailscale), and 'login-server' (passed on by a login server)."
+              }
+            },
+            "required": [
+              "kind",
+              "transport",
+              "display"
+            ]
+          },
+          "connected_at": {
+            "type": "string",
+            "description": "When the client attached to the session, as an RFC 3339 timestamp."
+          }
+        },
+        "required": [
+          "client_id",
+          "principal",
+          "connected_at"
+        ]
+      }
+    },
+    {
+      "name": "client_connection_changed",
+      "scope": "session",
+      "description": "Sent when an attached client's connection drops or comes back. The client stays attached while it's away, and if it doesn't reconnect within 60 seconds, client_disconnected follows. This is a session event.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "client_id": {
+            "type": "string",
+            "description": "The client whose connection changed."
+          },
+          "principal": {
+            "type": "object",
+            "description": "Who the client is, the same as in its client_connected event.",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "description": "How the server identified the client: 'peer' (Unix socket credentials), 'windows_peer' (named pipe credentials), 'tailscale' (a Tailscale login), 'paired_device' (a paired device), or 'anonymous' (not identified). Show a kind you don't know by its name."
+              },
+              "transport": {
+                "type": "string",
+                "description": "How the client first reached Rex: 'unix', 'named_pipe', 'tcp', 'tailscale', or 'pairing'. A login server passes it on unchanged. Show a transport you don't know by its name."
+              },
+              "display": {
+                "type": "string",
+                "description": "A readable name for the client, such as uid 501 or alice@example.com. It can be out of date or shared, so compare uid, sid, or user_id instead."
+              },
+              "remote_addr": {
+                "type": "string",
+                "description": "The client's network address. Left out when there is none, such as on a Unix socket."
+              },
+              "uid": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "description": "The client's Unix user ID. Only for kind peer."
+              },
+              "gid": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "description": "The client's Unix group ID. Only for kind peer."
+              },
+              "pid": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "description": "The client's process ID when it connected, for kind peer or windows_peer, if known. Process IDs are reused, so use it only for debugging."
+              },
+              "sid": {
+                "type": "string",
+                "description": "The client's Windows security identifier, which survives account renames. Only for kind windows_peer."
+              },
+              "user_id": {
+                "type": "string",
+                "description": "The Tailscale user ID that owns the client's device. Only for kind tailscale. Check tags before treating it as a person."
+              },
+              "login_name": {
+                "type": "string",
+                "description": "The client's Tailscale login name, usually an email address. For display only."
+              },
+              "node": {
+                "type": "string",
+                "description": "The name of the client's Tailscale device. Only for kind tailscale."
+              },
+              "tags": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "type": "string"
+                },
+                "description": "The Tailscale tags of the client's device. Any tag means the client is a machine, such as a CI runner, not a person."
+              },
+              "path": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "type": "string"
+                },
+                "description": "The route the client took to this server, for troubleshooting. Entries include 'tailscale' (built-in Tailscale), 'tailnet' and 'tailnet-serve' (the machine's own Tailscale), and 'login-server' (passed on by a login server)."
+              }
+            },
+            "required": [
+              "kind",
+              "transport",
+              "display"
+            ]
+          },
+          "connection_state": {
+            "type": "string",
+            "description": "Either connected, if the connection came back, or lost, if it dropped. Treat a value you don't know as connected."
+          },
+          "connection_lost_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When the server noticed the connection drop, as an RFC 3339 timestamp. Set only while connection_state is lost."
+          }
+        },
+        "required": [
+          "client_id",
+          "principal",
+          "connection_state"
+        ]
+      }
+    },
+    {
+      "name": "client_disconnected",
+      "scope": "session",
+      "description": "Sent when a client detaches from the session: it called session.detach, it left the server, or the session was destroyed. This is a session event.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "client_id": {
+            "type": "string",
+            "description": "The client that detached."
+          },
+          "principal": {
+            "type": "object",
+            "description": "Who the client was, the same as in its client_connected event.",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "description": "How the server identified the client: 'peer' (Unix socket credentials), 'windows_peer' (named pipe credentials), 'tailscale' (a Tailscale login), 'paired_device' (a paired device), or 'anonymous' (not identified). Show a kind you don't know by its name."
+              },
+              "transport": {
+                "type": "string",
+                "description": "How the client first reached Rex: 'unix', 'named_pipe', 'tcp', 'tailscale', or 'pairing'. A login server passes it on unchanged. Show a transport you don't know by its name."
+              },
+              "display": {
+                "type": "string",
+                "description": "A readable name for the client, such as uid 501 or alice@example.com. It can be out of date or shared, so compare uid, sid, or user_id instead."
+              },
+              "remote_addr": {
+                "type": "string",
+                "description": "The client's network address. Left out when there is none, such as on a Unix socket."
+              },
+              "uid": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "description": "The client's Unix user ID. Only for kind peer."
+              },
+              "gid": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "description": "The client's Unix group ID. Only for kind peer."
+              },
+              "pid": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "description": "The client's process ID when it connected, for kind peer or windows_peer, if known. Process IDs are reused, so use it only for debugging."
+              },
+              "sid": {
+                "type": "string",
+                "description": "The client's Windows security identifier, which survives account renames. Only for kind windows_peer."
+              },
+              "user_id": {
+                "type": "string",
+                "description": "The Tailscale user ID that owns the client's device. Only for kind tailscale. Check tags before treating it as a person."
+              },
+              "login_name": {
+                "type": "string",
+                "description": "The client's Tailscale login name, usually an email address. For display only."
+              },
+              "node": {
+                "type": "string",
+                "description": "The name of the client's Tailscale device. Only for kind tailscale."
+              },
+              "tags": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "type": "string"
+                },
+                "description": "The Tailscale tags of the client's device. Any tag means the client is a machine, such as a CI runner, not a person."
+              },
+              "path": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "type": "string"
+                },
+                "description": "The route the client took to this server, for troubleshooting. Entries include 'tailscale' (built-in Tailscale), 'tailnet' and 'tailnet-serve' (the machine's own Tailscale), and 'login-server' (passed on by a login server)."
+              }
+            },
+            "required": [
+              "kind",
+              "transport",
+              "display"
+            ]
+          }
+        },
+        "required": [
+          "client_id",
+          "principal"
+        ]
+      }
+    },
+    {
+      "name": "creator_changed",
+      "scope": "session",
+      "description": "Sent when the creators available in the session change, such as when one is added. Call block_creator.list for the new list. This is a session event.",
+      "schema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "name": "session_label_changed",
+      "scope": "session",
+      "description": "Sent when the session's label changes. The label field holds the new label in full. This is a session event.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "label": {
+            "type": "string",
+            "description": "The session's new label. When the label was removed, this is the default label the session went back to."
+          }
+        },
+        "required": [
+          "label"
+        ]
+      }
+    },
+    {
+      "name": "session_view_changed",
+      "scope": "session",
+      "description": "Sent when anything that session.view reports changes, with the new revision but not the view. These events can arrive out of revision order, so call session.view only when revision is higher than any you've seen. This is a session event.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "description": "The session's revision after the change."
+          }
+        },
+        "required": [
+          "revision"
+        ]
+      }
+    },
+    {
+      "name": "window_closed",
+      "scope": "session",
+      "description": "Sent when a window leaves the session, including when its last block closes, moves to another window, or is detached. It isn't sent when the whole session is destroyed. This is a session event.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "window_id": {
+            "type": "string",
+            "description": "The window that closed."
+          }
+        },
+        "required": [
+          "window_id"
+        ]
+      }
+    },
+    {
+      "name": "window_created",
+      "scope": "session",
+      "description": "Sent when a new window is added to the session, with its ID and label. This is a session event.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "window_id": {
+            "type": "string",
+            "description": "The new window's ID."
+          },
+          "label": {
+            "type": "string",
+            "description": "The new window's label."
+          }
+        },
+        "required": [
+          "window_id",
+          "label"
+        ]
+      }
+    },
+    {
+      "name": "window_label_changed",
+      "scope": "session",
+      "description": "Sent when a window's label changes. The label field holds the new label in full. This is a session event.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "window_id": {
+            "type": "string",
+            "description": "The window whose label changed."
+          },
+          "label": {
+            "type": "string",
+            "description": "The window's new label. When the label was removed, this is the default label the window went back to."
+          }
+        },
+        "required": [
+          "window_id",
+          "label"
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,48 @@
+[package]
+name = "rex-rs"
+version = "0.1.0"
+description = "A client for the Rex server API: typed methods and events, terminal streams, file transfers and tunnels"
+readme = "../../README.md"
+keywords = ["rex", "terminal", "multiplexer", "websocket", "client"]
+categories = ["api-bindings", "asynchronous", "network-programming"]
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[lib]
+name = "rex"
+
+[dependencies]
+base64 = "0.23.1"
+bytes = "1.12.2"
+futures-util = "0.3.34"
+percent-encoding = "2.3.2"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+thiserror = "2.0.21"
+tokio = { version = "1.54.1", features = ["rt", "net", "sync", "time", "macros", "io-util"] }
+tokio-rustls = { version = "0.26.6", optional = true }
+tokio-tungstenite = "0.30.0"
+tracing = "0.1.44"
+uuid = { version = "1.26.1", features = ["v4"] }
+webpki-roots = { version = "1.0.12", optional = true }
+
+[dev-dependencies]
+rex-rs = { path = ".", features = ["testing"] }
+jsonschema = "0.65.0"
+proptest = "1.12.0"
+tempfile = "3.27.0"
+tokio = { version = "1.54.1", features = ["full"] }
+uuid = { version = "1.26.1", features = ["v4"] }
+
+[features]
+default = []
+## TLS for wss:// and https:// servers, such as a server reached over Tailscale.
+tls = ["dep:tokio-rustls", "dep:webpki-roots"]
+## An in-process Rex server for tests: `rex::testing::MockServer`.
+testing = []
+
+[package.metadata.docs.rs]
+all-features = true
+rustdoc-args = ["--cfg", "docsrs"]

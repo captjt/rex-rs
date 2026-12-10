@@ -1,0 +1,19 @@
+[package]
+name = "xtask"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+anyhow = "1.0.105"
+futures-util = "0.3.34"
+heck = "0.5.0"
+percent-encoding = "2.3.2"
+prettyplease = "0.3.0"
+proc-macro2 = { version = "1.0.107", features = ["span-locations"] }
+serde_json = { version = "1.0.157", features = ["preserve_order"] }
+syn = { version = "3.0.10", features = ["full"] }
+tokio = { version = "1.54.1", features = ["full"] }
+tokio-tungstenite = "0.30.0"
