@@ -54,6 +54,23 @@ jobs:
           awk -v h="$heading" '$0 == h {on=1; next} on && /^## / {exit} on' CHANGELOG.md > release-notes.md
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
+      - name: Check the release was tested on macOS
+        # `cargo xtask compat`, run on a Mac, records the live tests against a real Rex server.
+        run: |
+          version="${{ steps.version.outputs.version }}"
+          rows="$(jq --arg v "$version" '[.results[] | select(.rex_rs == $v and (.platform | startswith("darwin")))]' compat/results.json)"
+          if [ "$(echo "$rows" | jq length)" = 0 ]; then
+            echo "::error::compat/results.json has no macOS result for rex-rs $version. Run 'cargo xtask compat' on a Mac and commit compat/results.json and COMPATIBILITY.md."
+            exit 1
+          fi
+          bad="$(echo "$rows" | jq '[.[] | select(.result == "incompatible" or .live == null or .live.failed > 0)] | length')"
+          if [ "$bad" != 0 ]; then
+            echo "::error::a macOS result for rex-rs $version is incompatible, failed live tests, or didn't run them:"
+            echo "$rows" | jq -r '.[] | "  Rex \(.rex_version) on \(.platform): \(.result), live \(.live)"'
+            exit 1
+          fi
+          echo "$rows" | jq -r '.[] | "tested on macOS: Rex \(.rex_version) (\(.platform)), \(.live.passed) live tests passed, \(.date)"'
+
       - name: Authenticate with crates.io
         id: auth
         if: env.BOOTSTRAP_TOKEN == ''

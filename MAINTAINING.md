@@ -115,21 +115,35 @@ these.
 ## Releasing
 
 Releases publish from GitHub Actions (`.github/workflows/release.yml`) when a version tag is
-pushed. The workflow runs the full CI checks, checks that the tag matches the version in
-`crates/rex/Cargo.toml` and that `CHANGELOG.md` has a dated section for it, publishes to
+pushed. The workflow runs the CI checks, checks that the tag matches the version in
+`crates/rex/Cargo.toml`, that `CHANGELOG.md` has a dated section for it, and that the version passed
+the live tests on macOS (see below), then publishes to
 crates.io, and creates a GitHub release with that section as its notes.
 
 1. Set `version` in `crates/rex/Cargo.toml`, and give the version's `CHANGELOG.md` section a date
    in place of `(unreleased)`, such as `## 0.2.0 (2027-01-15)`.
-2. Commit, push, and wait for CI to pass on `main`. Run `cargo xtask compat` on a Mac.
-3. Tag and push the tag:
+2. On a Mac with Rex running, run `cargo xtask compat`. It runs the live tests against the real
+   server and records the result for the new version. The release workflow refuses to publish
+   without a passing macOS result for the version.
+3. Commit (including `compat/results.json` and `COMPATIBILITY.md`), push, and wait for CI to pass
+   on `main`.
+4. Tag and push the tag:
    ```sh
    git tag v0.2.0 && git push origin v0.2.0
    ```
 
-Publishing runs in the `release` environment, which accepts only `v*` tags. A release waits for
-the Linux checks, not for the macOS tests: GitHub's macOS runners are often short of capacity, so
-that job is advisory. Run `cargo xtask compat` on a Mac before tagging to cover macOS.
+Publishing runs in the `release` environment, which accepts only `v*` tags.
+
+### macOS
+
+GitHub's macOS runners are often short of capacity: a job that never gets a runner is cancelled.
+So CI's macOS tests are advisory. They run on three runner pools (Apple silicon on macOS 26 and
+15, and Intel on macOS 15) on every push, pull request, and weekly, without blocking anything.
+
+A release is gated on macOS by the compatibility matrix instead: the workflow publishes only if
+`compat/results.json` has a macOS result for the version with every live test passing. That
+result comes from `cargo xtask compat` on a Mac, which tests against a real Rex server rather than
+the mock.
 
 ### Authentication
 

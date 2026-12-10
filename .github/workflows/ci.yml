@@ -4,6 +4,9 @@ on:
   push:
     branches: [main]
   pull_request:
+  # Weekly, so a change in a runner image or the stable toolchain shows up between pushes.
+  schedule:
+    - cron: "17 6 * * 1"
   # The release workflow runs these checks before it publishes.
   workflow_call:
 
@@ -39,13 +42,21 @@ jobs:
       - run: cargo test --workspace --all-features
 
   # GitHub's macOS runners are often out of capacity, and a job that never gets a runner is
-  # cancelled after a wait. So macOS is advisory: it runs on pushes and pull requests without
-  # blocking them, and releases don't wait for it. The macOS-specific behavior is also covered by
-  # `cargo xtask compat`, which runs the live tests on a Mac against a real server.
+  # cancelled after a wait. So these jobs are advisory: they run on pushes, pull requests, and
+  # weekly without blocking them. Three runner pools (Apple silicon on two macOS versions, and
+  # Intel) are separate queues, so one busy pool doesn't hide a macOS problem.
+  #
+  # Releases are gated on macOS differently: the release workflow requires a passing macOS row
+  # for the version in compat/results.json, which `cargo xtask compat` records on a Mac by running
+  # the live tests against a real Rex server.
   test-macos:
-    name: test (macos, advisory)
+    name: test (${{ matrix.os }}, advisory)
     if: ${{ !startsWith(github.ref, 'refs/tags/') }}
-    runs-on: macos-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, macos-15, macos-15-intel]
+    runs-on: ${{ matrix.os }}
     continue-on-error: true
     timeout-minutes: 30
     steps:
