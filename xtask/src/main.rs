@@ -1,7 +1,8 @@
 //! Maintainer tasks for rex-rs.
 //!
 //! ```text
-//! cargo xtask fetch [--server ADDR]   # snapshot the API from a running Rex server into crates/rex/schema
+//! cargo xtask fetch [--server ADDR | --rex PATH] [--summary FILE]
+//!                                     # snapshot the API from a Rex server into crates/rex/schema
 //! cargo xtask generate                # regenerate crates/rex/src/api from the snapshot
 //! cargo xtask check                   # fail if the generated code is out of date with the snapshot
 //! cargo xtask diff OLD_SCHEMA_DIR      # summarize API changes between two snapshots
@@ -31,18 +32,25 @@ fn main() -> Result<()> {
     let out_dir = root.join("crates/rex/src/api");
     match cmd.as_str() {
         "fetch" => {
-            let server = flag(&rest, "--server");
+            // `--rex PATH` starts that Rex binary isolated, fetches from it, and stops it.
+            let isolated = flag(&rest, "--rex").map(|p| compat::Isolated::start(Path::new(&p))).transpose()?;
+            let server = isolated.as_ref().map(|i| i.address()).or_else(|| flag(&rest, "--server"));
             let before = diff::Surface::from_dir(&schema_dir);
             fetch::fetch(server.as_deref(), &schema_dir)?;
+            drop(isolated);
             // Deriving is part of fetching, so the snapshot is always self-consistent.
             llms::derive(&schema_dir)?;
             codegen::generate(&schema_dir, &out_dir, false)?;
             println!("fetched schema into {} and regenerated", schema_dir.display());
             let after = diff::Surface::from_dir(&schema_dir).context("reading the new snapshot")?;
-            match before.as_ref().and_then(|b| diff::summarize(b, &after)) {
-                Some(summary) => println!("\nAPI changes:\n\n{summary}"),
-                None if before.is_some() => println!("\nno API changes"),
-                None => {}
+            let summary = match before.as_ref().and_then(|b| diff::summarize(b, &after)) {
+                Some(summary) => format!("API changes:\n\n{summary}"),
+                None if before.is_some() => "no API changes".to_owned(),
+                None => "no earlier snapshot to compare with".to_owned(),
+            };
+            println!("\n{summary}");
+            if let Some(path) = flag(&rest, "--summary") {
+                std::fs::write(&path, format!("{summary}\n")).with_context(|| format!("writing {path}"))?;
             }
             println!("\nrun `cargo xtask compat` to record this server in COMPATIBILITY.md");
         }
@@ -65,7 +73,7 @@ fn main() -> Result<()> {
             println!("generated code is up to date");
         }
         _ => bail!(
-            "usage: cargo xtask <fetch [--server ADDR] | derive | generate | check | diff OLD_SCHEMA_DIR | compat [--server ADDR] [--rex PATH] [--no-live] [--no-record] [--render]>"
+            "usage: cargo xtask <fetch [--server ADDR | --rex PATH] [--summary FILE] | derive | generate | check | diff OLD_SCHEMA_DIR | compat [--server ADDR] [--rex PATH] [--no-live] [--no-record] [--json FILE] [--render]>"
         ),
     }
     Ok(())

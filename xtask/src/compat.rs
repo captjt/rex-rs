@@ -28,6 +28,7 @@ pub fn run(root: &Path, args: &[String]) -> Result<()> {
     let mut binaries: Vec<PathBuf> = Vec::new();
     let mut live = true;
     let mut record = true;
+    let mut json_out: Option<PathBuf> = None;
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match a.as_str() {
@@ -35,6 +36,7 @@ pub fn run(root: &Path, args: &[String]) -> Result<()> {
             "--rex" => binaries.push(PathBuf::from(it.next().context("--rex needs a path to a Rex binary")?)),
             "--no-live" => live = false,
             "--no-record" => record = false,
+            "--json" => json_out = Some(PathBuf::from(it.next().context("--json needs a file path")?)),
             "--render" => return render(root),
             other => bail!("unknown argument {other}; see `cargo xtask compat --help` in xtask/src/compat.rs"),
         }
@@ -58,6 +60,9 @@ pub fn run(root: &Path, args: &[String]) -> Result<()> {
     for r in &rows {
         println!("{}", summary_line(r));
         broken |= r["result"] == "incompatible" || r["live"]["failed"].as_u64().unwrap_or(0) > 0;
+    }
+    if let Some(path) = &json_out {
+        crate::write_json(path, &Value::Array(rows.clone()))?;
     }
     if record {
         let mut results = load(root)?;
@@ -175,13 +180,13 @@ fn run_live(root: &Path, server: Option<&str>) -> Result<Value> {
 
 /// A Rex server started from a binary on its own socket, state directory, and empty config, so
 /// it touches nothing of the user's. Stopped when dropped.
-struct Isolated {
+pub(crate) struct Isolated {
     dir: PathBuf,
     child: Child,
 }
 
 impl Isolated {
-    fn start(binary: &Path) -> Result<Self> {
+    pub(crate) fn start(binary: &Path) -> Result<Self> {
         if !binary.exists() {
             bail!("no Rex binary at {}", binary.display());
         }
@@ -215,7 +220,7 @@ impl Isolated {
         Ok(me)
     }
 
-    fn address(&self) -> String {
+    pub(crate) fn address(&self) -> String {
         format!("unix://{}", self.dir.join("s.sock").display())
     }
 }

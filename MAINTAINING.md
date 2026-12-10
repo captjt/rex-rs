@@ -28,6 +28,18 @@ doesn't.
 
 ## Updating for a new Rex release
 
+`.github/workflows/rex-updates.yml` watches Rex.app's stable update feed daily. When a release
+bundles a Rex server version this crate isn't generated from, it downloads the release, refuses
+it unless it's signed by Rex's developer team, runs its server isolated on a macOS runner, and
+opens an issue labeled `rex-update`, plus `breaking` if the released crate doesn't work with it or
+`api-changes` if the API changed. The issue says whether the crate still works, lists the API
+changes, says whether the regenerated crate passes the tests, and links the run, whose artifact
+holds the regenerated snapshot and code. Run it by hand with
+`gh workflow run rex-updates.yml -f force=true -f dry_run=true` to see the issue it would open
+without opening it.
+
+Then, with the new release running locally:
+
 1. Run the new Rex release locally (or point `REX_SERVER` at it).
 2. `cargo xtask compat`, before regenerating. It checks whether the released crate still works
    with the new server, and records the answer in `COMPATIBILITY.md` (see below).

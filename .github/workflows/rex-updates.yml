@@ -1,0 +1,241 @@
+name: Rex updates
+
+# Watches Rex.app's stable update feed. When it ships a Rex server version this crate hasn't
+# been generated from, this downloads the release, checks its signature, runs its server isolated
+# on a macOS runner, and opens an issue that says whether the released crate still works with it
+# and what changed in the API. The regenerated code is attached to the run as an artifact.
+
+on:
+  schedule:
+    - cron: "41 7 * * *"
+  workflow_dispatch:
+    inputs:
+      force:
+        description: Analyze the latest release even if this crate already covers it, or an issue exists
+        type: boolean
+        default: false
+      dry_run:
+        description: Write the issue to the run summary instead of opening it
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rex-updates
+
+env:
+  # Rex releases are signed by this Apple developer team. A download signed by anyone else is
+  # refused.
+  REX_TEAM_ID: AG92C3PT77
+
+jobs:
+  check:
+    name: check the update feed
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: read
+    outputs:
+      new: ${{ steps.decide.outputs.new }}
+      release: ${{ steps.feed.outputs.release }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Read the newest release
+        id: feed
+        run: |
+          release="$(python3 -I .github/scripts/latest_rex.py)"
+          echo "$release" | jq 'del(.notes)'
+          echo "release=$release" >> "$GITHUB_OUTPUT"
+      - name: Decide whether it's new
+        id: decide
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE: ${{ steps.feed.outputs.release }}
+          FORCE: ${{ inputs.force }}
+        run: |
+          version="$(echo "$RELEASE" | jq -r .server_version)"
+          snapshot="$(jq -r .rex_version crates/rex/schema/source.json)"
+          existing="$(gh issue list --repo "$GITHUB_REPOSITORY" --state all --label rex-update --search "\"Rex $version\" in:title" --json number --jq 'length')"
+          echo "latest Rex server: $version; crate generated from: $snapshot; issues for it: $existing"
+          if [ "$FORCE" = "true" ]; then
+            echo "new=true" >> "$GITHUB_OUTPUT"
+          elif [ "$version" = "$snapshot" ] || [ "$existing" != "0" ]; then
+            echo "nothing new"
+            echo "new=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "new=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  analyze:
+    name: analyze Rex ${{ fromJSON(needs.check.outputs.release).server_version }}
+    needs: check
+    if: needs.check.outputs.new == 'true'
+    # The Rex server is a universal binary; GitHub's Intel macOS pool reliably has runners.
+    runs-on: macos-15-intel
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      issues: write
+    env:
+      RELEASE: ${{ needs.check.outputs.release }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Download Rex and check its signature
+        run: |
+          url="$(echo "$RELEASE" | jq -r .dmg_url)"
+          curl -fsSL --retry 3 -A rex-rs-update-check -o "$RUNNER_TEMP/rex.dmg" "$url"
+          mnt="$RUNNER_TEMP/rex-dmg"
+          hdiutil attach -nobrowse -readonly -mountpoint "$mnt" "$RUNNER_TEMP/rex.dmg" >/dev/null
+          app="$(find "$mnt" -maxdepth 1 -name '*.app' | head -1)"
+          cp -R "$app" "$RUNNER_TEMP/Rex.app"
+          hdiutil detach "$mnt" >/dev/null
+          bin="$RUNNER_TEMP/Rex.app/Contents/Helpers/Rex Server.rex/Contents/MacOS/rex"
+          for target in "$RUNNER_TEMP/Rex.app" "$bin"; do
+            codesign --verify --deep --strict "$target"
+            team="$(codesign -dv "$target" 2>&1 | sed -n 's/^TeamIdentifier=//p')"
+            if [ "$team" != "$REX_TEAM_ID" ]; then
+              echo "::error::$target is signed by team '$team', not $REX_TEAM_ID"
+              exit 1
+            fi
+          done
+          echo "REX_BIN=$bin" >> "$GITHUB_ENV"
+
+      - name: Does the released crate still work with it?
+        id: compat
+        continue-on-error: true
+        run: cargo xtask compat --rex "$REX_BIN" --no-record --json "$RUNNER_TEMP/compat.json"
+
+      - name: What changed in the API?
+        id: fetch
+        continue-on-error: true
+        run: cargo xtask fetch --rex "$REX_BIN" --summary "$RUNNER_TEMP/api-changes.txt"
+
+      - name: Do the regenerated types pass the tests?
+        id: tests
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          cargo test --workspace --all-features 2>&1 | tee "$RUNNER_TEMP/tests.txt"
+
+      - name: Save the regenerated snapshot and code
+        if: always()
+        run: |
+          git add -A
+          git diff --cached --stat > "$RUNNER_TEMP/regenerated.stat"
+          git diff --cached > "$RUNNER_TEMP/regenerated.patch"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: rex-${{ fromJSON(needs.check.outputs.release).server_version }}
+          path: |
+            ${{ runner.temp }}/compat.json
+            ${{ runner.temp }}/api-changes.txt
+            ${{ runner.temp }}/tests.txt
+            ${{ runner.temp }}/regenerated.patch
+
+      - name: Open the issue
+        if: always() && steps.compat.outcome != 'skipped'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMPAT_OUTCOME: ${{ steps.compat.outcome }}
+          FETCH_OUTCOME: ${{ steps.fetch.outcome }}
+          TESTS_OUTCOME: ${{ steps.tests.outcome }}
+          DRY_RUN: ${{ inputs.dry_run }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          version="$(echo "$RELEASE" | jq -r .server_version)"
+          snapshot="$(jq -r .rex_version crates/rex/schema/source.json)"
+          revision="$(jq -r .api_revision crates/rex/schema/source.json)"
+          compat="$RUNNER_TEMP/compat.json"
+          result="$(jq -r '.[0].result // "unknown"' "$compat" 2>/dev/null || echo unknown)"
+          failed="$(jq -r '.[0].live.failed // 0' "$compat" 2>/dev/null || echo 0)"
+          drift="$(jq -r '.[0].api_drift | if . == null then "unknown" else "\(.added) added, \(.removed) removed, \(.changed) changed" end' "$compat" 2>/dev/null || echo unknown)"
+          revisions="$(jq -r '.[0].server_revisions | map(tostring) | join("–")' "$compat" 2>/dev/null || echo unknown)"
+
+          labels="rex-update"
+          if [ "$result" = "incompatible" ] || [ "$failed" != "0" ] || [ "$COMPAT_OUTCOME" = "failure" ]; then
+            verdict="breaks rex-rs"
+            labels="$labels,breaking"
+          elif ! grep -q "^no API changes" "$RUNNER_TEMP/api-changes.txt" 2>/dev/null; then
+            verdict="API changes to adopt"
+            labels="$labels,api-changes"
+          else
+            verdict="no API changes"
+          fi
+          title="Rex $version released: $verdict"
+
+          {
+            echo "Rex.app $(echo "$RELEASE" | jq -r .app_version) (build $(echo "$RELEASE" | jq -r .build)), published $(echo "$RELEASE" | jq -r .published), bundles Rex server **$version** (\`$(echo "$RELEASE" | jq -r .server_commit)\`). rex-rs is generated from Rex $snapshot, API revision $revision."
+            echo
+            echo "## Does the released crate work with it?"
+            echo
+            case "$result" in
+              exact) echo "Yes. The server speaks API revisions $revisions, and its newest is the crate's." ;;
+              translated) echo "Yes, through translation: the server speaks revisions $revisions and answers the crate in revision $revision." ;;
+              incompatible) echo "**No.** The server refused the crate's API revision $revision (\`$(jq -r '.[0].note | sub("^refused the handshake: "; "")' "$compat")\`). Every rex-rs user is broken by this release until a new rex-rs is published." ;;
+              *) echo "Unknown: the compatibility check didn't finish ($COMPAT_OUTCOME). See the run." ;;
+            esac
+            if [ -s "$compat" ] && [ "$(jq -r '.[0].live' "$compat")" != "null" ]; then
+              echo
+              echo "Live tests against it: $(jq -r '.[0].live.passed' "$compat") passed, $failed failed."
+              jq -r '.[0].live.failures[]? | "- `\(.)`"' "$compat"
+            fi
+            echo
+            echo "## What changed in the API"
+            echo
+            echo "API drift from the snapshot: $drift."
+            echo
+            echo '```'
+            cat "$RUNNER_TEMP/api-changes.txt" 2>/dev/null || echo "cargo xtask fetch failed ($FETCH_OUTCOME); see the run"
+            echo '```'
+            echo
+            echo "## Regenerating"
+            echo
+            if [ "$FETCH_OUTCOME" != "success" ]; then
+              echo "**The generator failed on the new schema**: it found something it doesn't understand. See the run log for the step \"What changed in the API?\"."
+            elif [ "$TESTS_OUTCOME" = "success" ]; then
+              echo "The regenerated crate passes every test."
+            else
+              echo "**The regenerated crate fails tests.** The end of the output:"
+              echo
+              echo '```'
+              grep -E "^test .* FAILED|^failures:|panicked|^error" "$RUNNER_TEMP/tests.txt" | head -30
+              echo '```'
+            fi
+            echo
+            echo "Files changed by regenerating:"
+            echo
+            echo '```'
+            cat "$RUNNER_TEMP/regenerated.stat"
+            echo '```'
+            echo
+            echo "The snapshot, the regenerated code, and full logs are in the \`rex-$version\` artifact of [the run]($RUN_URL)."
+            echo
+            echo "## To do"
+            echo
+            echo "Following MAINTAINING.md, \"Updating for a new Rex release\":"
+            echo
+            echo "- [ ] Update Rex.app, then run \`cargo xtask compat\` on a Mac to record the released crate against $version"
+            echo "- [ ] \`cargo xtask fetch\` and review the API changes above"
+            echo "- [ ] Check the hand-written layers the changes touch"
+            echo "- [ ] \`cargo test\` and \`REX_LIVE=1 cargo test --test live -- --test-threads=1\`"
+            echo "- [ ] \`cargo xtask compat\` again for the regenerated crate"
+            echo "- [ ] Changelog, version bump, release"
+          } > "$RUNNER_TEMP/issue.md"
+
+          if [ "$DRY_RUN" = "true" ]; then
+            { echo "# $title"; echo; echo "Labels: $labels"; echo; cat "$RUNNER_TEMP/issue.md"; } >> "$GITHUB_STEP_SUMMARY"
+            echo "dry run: the issue is in the run summary"
+            exit 0
+          fi
+          for label in rex-update breaking api-changes; do
+            gh label create "$label" --repo "$GITHUB_REPOSITORY" --force \
+              --color "$(case $label in breaking) echo B60205;; api-changes) echo FBCA04;; *) echo 1D76DB;; esac)" \
+              --description "$(case $label in breaking) echo 'A Rex release breaks rex-rs';; api-changes) echo 'A Rex release changes the API';; *) echo 'A new Rex release';; esac)" >/dev/null
+          done
+          gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --label "$labels" --body-file "$RUNNER_TEMP/issue.md"
