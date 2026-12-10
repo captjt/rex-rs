@@ -1,11 +1,14 @@
 name: macOS (Apple silicon)
 
-# GitHub's Apple silicon macOS runners are often out of capacity, and a job that never gets a
-# runner is cancelled. Running these weekly and on demand, in their own workflow, keeps that from
-# marking pushes failed. Releases don't depend on them: the release workflow requires a passing
-# `cargo xtask compat` run on a Mac, which tests against a real Rex server.
+# The tests on Apple silicon, for every push to main and every pull request.
+#
+# GitHub's Apple silicon pools are sometimes out of capacity, and a job that never gets a runner
+# is cancelled. macos-arm64-retry.yml re-runs those jobs; jobs that ran and failed aren't retried.
 
 on:
+  push:
+    branches: [main]
+  pull_request:
   schedule:
     - cron: "23 6 * * 1"
   workflow_dispatch:

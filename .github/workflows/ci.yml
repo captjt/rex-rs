@@ -41,20 +41,22 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo test --workspace --all-features
 
-  # macOS on Intel, on every push and pull request. GitHub's Apple silicon runners are often out
-  # of capacity, and a job that never gets a runner is cancelled, which marks the run failed; the
-  # Intel pool has been reliable. Apple silicon runs in macos-arm64.yml, and releases are gated on
-  # a real-server run on a Mac (see release.yml).
+  # macOS on every push and pull request, on the Intel pool, which reliably gets a runner. It
+  # also builds everything, tests included, for Apple silicon, so a build failure there is caught
+  # on every push. The tests themselves run on Apple silicon in macos-arm64.yml.
   test-macos:
-    name: test (macos-15-intel)
+    name: test (macos-15-intel) + build (aarch64-apple-darwin)
     if: ${{ !startsWith(github.ref, 'refs/tags/') }}
     runs-on: macos-15-intel
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin
       - uses: Swatinem/rust-cache@v2
       - run: cargo test --workspace --all-features
+      - run: cargo build --workspace --all-features --all-targets --target aarch64-apple-darwin
 
   msrv:
     name: minimum Rust version

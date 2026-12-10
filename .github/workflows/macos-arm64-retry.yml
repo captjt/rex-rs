@@ -1,0 +1,32 @@
+name: Retry Apple silicon jobs that never started
+
+# When GitHub can't supply an Apple silicon runner, it cancels the job before any step runs.
+# This re-runs such jobs, up to three attempts in all. It never retries a job that ran, so a real
+# test failure stays failed. It only re-runs jobs; it doesn't check out or run any code itself.
+
+on:
+  workflow_run:
+    workflows: ["macOS (Apple silicon)"]
+    types: [completed]
+
+permissions:
+  actions: write
+
+jobs:
+  retry:
+    if: github.event.workflow_run.conclusion != 'success' && github.event.workflow_run.run_attempt < 3
+    runs-on: ubuntu-latest
+    steps:
+      - name: Re-run jobs that never got a runner
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ github.event.workflow_run.id }}
+          REPO: ${{ github.repository }}
+        run: |
+          jobs="$(gh api "repos/$REPO/actions/runs/$RUN/jobs" --jq '.jobs')"
+          unstarted="$(echo "$jobs" | jq '[.[] | select(.conclusion == "cancelled" and ((.steps // []) | map(select(.conclusion != null and .conclusion != "skipped")) | length) == 0)] | length')"
+          failed="$(echo "$jobs" | jq '[.[] | select(.conclusion == "failure")] | length')"
+          echo "jobs that never started: $unstarted, jobs that failed: $failed"
+          if [ "$unstarted" -gt 0 ] && [ "$failed" -eq 0 ]; then
+            gh run rerun "$RUN" --repo "$REPO" --failed
+          fi
