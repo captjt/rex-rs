@@ -598,9 +598,8 @@ async fn read_welcome(ws: &mut Ws) -> Result<Welcome> {
             }
             Message::Close(frame) => {
                 let info = frame.map(|f| CloseInfo { code: f.code.into(), reason: f.reason.to_string() });
-                if let Some(i) = &info
-                    && i.code == 1008
-                    && i.reason.starts_with("no common API revision")
+                if let Some(i) =
+                    info.as_ref().filter(|i| i.code == 1008 && i.reason.starts_with("no common API revision"))
                 {
                     return Err(Error::NoCommonRevision(i.reason.clone()));
                 }

@@ -542,9 +542,7 @@ pub(crate) fn fingerprint(s: &Value) -> String {
 
 fn singular(name: &str) -> String {
     for (suffix, repl) in [("ies", "y"), ("sses", "ss"), ("xes", "x"), ("ches", "ch"), ("shes", "sh"), ("ses", "s")] {
-        if let Some(stem) = name.strip_suffix(suffix)
-            && !stem.is_empty()
-        {
+        if let Some(stem) = name.strip_suffix(suffix).filter(|s| !s.is_empty()) {
             return format!("{stem}{repl}");
         }
     }
