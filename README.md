@@ -1,5 +1,10 @@
 # rex-rs
 
+[![crates.io](https://img.shields.io/crates/v/rex-rs.svg)](https://crates.io/crates/rex-rs)
+[![docs.rs](https://img.shields.io/docsrs/rex-rs)](https://docs.rs/rex-rs)
+[![CI](https://github.com/captjt/rex-rs/actions/workflows/ci.yml/badge.svg)](https://github.com/captjt/rex-rs/actions/workflows/ci.yml)
+[![MIT license](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/captjt/rex-rs/blob/main/LICENSE)
+
 A Rust client for the Rex server API: sessions, windows and blocks, typed method calls and
 events, terminal output streams, file transfers, and TCP tunnels.
 

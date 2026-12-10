@@ -121,13 +121,15 @@ crates.io, and creates a GitHub release with that section as its notes.
 
 1. Set `version` in `crates/rex/Cargo.toml`, and give the version's `CHANGELOG.md` section a date
    in place of `(unreleased)`, such as `## 0.2.0 (2027-01-15)`.
-2. Commit, push, and wait for CI to pass on `main`.
+2. Commit, push, and wait for CI to pass on `main`. Run `cargo xtask compat` on a Mac.
 3. Tag and push the tag:
    ```sh
    git tag v0.2.0 && git push origin v0.2.0
    ```
 
-Publishing runs in the `release` environment, which accepts only `v*` tags.
+Publishing runs in the `release` environment, which accepts only `v*` tags. A release waits for
+the Linux checks, not for the macOS tests: GitHub's macOS runners are often short of capacity, so
+that job is advisory. Run `cargo xtask compat` on a Mac before tagging to cover macOS.
 
 ### Authentication
 

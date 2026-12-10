@@ -30,12 +30,24 @@ jobs:
           RUSTDOCFLAGS: -D warnings
 
   test:
-    name: test (${{ matrix.os }})
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
+    name: test (ubuntu)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test --workspace --all-features
+
+  # GitHub's macOS runners are often out of capacity, and a job that never gets a runner is
+  # cancelled after a wait. So macOS is advisory: it runs on pushes and pull requests without
+  # blocking them, and releases don't wait for it. The macOS-specific behavior is also covered by
+  # `cargo xtask compat`, which runs the live tests on a Mac against a real server.
+  test-macos:
+    name: test (macos, advisory)
+    if: ${{ !startsWith(github.ref, 'refs/tags/') }}
+    runs-on: macos-latest
+    continue-on-error: true
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable

@@ -1,0 +1,31 @@
+name: Bug report
+description: Something in rex-rs doesn't work as documented.
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead. Include the error, with its `code` and `status` if the server returned one.
+    validations:
+      required: true
+  - type: input
+    id: rex-rs
+    attributes:
+      label: rex-rs version
+      placeholder: "0.1.0"
+    validations:
+      required: true
+  - type: input
+    id: rex
+    attributes:
+      label: Rex version and API revision
+      description: The output of `rex api call server.version`.
+      placeholder: '{"rex_version":"1.0.1","api_revision":31,...}'
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Code that shows it
+      render: rust

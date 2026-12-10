@@ -1,0 +1,27 @@
+name: Rex compatibility report
+description: A Rex release works differently with rex-rs, or refuses it.
+labels: [compatibility]
+body:
+  - type: input
+    id: rex
+    attributes:
+      label: Rex version and API revision
+      description: The output of `rex api call server.version`.
+    validations:
+      required: true
+  - type: input
+    id: rex-rs
+    attributes:
+      label: rex-rs version
+    validations:
+      required: true
+  - type: textarea
+    id: compat
+    attributes:
+      label: Output of `cargo xtask compat`
+      description: Run it in a checkout of this repository with the Rex release running. It checks the handshake, runs the live tests, and measures API drift.
+      render: text
+  - type: textarea
+    id: what
+    attributes:
+      label: What you saw
