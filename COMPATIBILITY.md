@@ -16,12 +16,14 @@ doesn't expose yet, not breakage; `cargo xtask fetch` regenerates the crate to u
 
 | rex-rs | API revision | Generated from |
 | --- | --- | --- |
+| 0.1.1 | 31 | Rex 1.0.1 |
 | 0.1.0 | 31 | Rex 1.0.1 |
 
 ## Tested servers
 
 | Rex | Platform | Server speaks revisions | rex-rs | Result | Live tests | API drift (+ / − / ~) | Tested |
 | --- | --- | --- | --- | --- | --- | --- | --- |
+| 1.0.1 | darwin_arm64 | 0–31 | 0.1.1 | ✅ same revision | 6/6 | 0 / 0 / 0 | 2026-12-10 |
 | 1.0.1 | darwin_arm64 | 0–31 | 0.1.0 | ✅ same revision | 6/6 | 0 / 0 / 0 | 2026-12-10 |
 
 ## Adding results

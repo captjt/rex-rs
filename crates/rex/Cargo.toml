@@ -1,6 +1,6 @@
 [package]
 name = "rex-rs"
-version = "0.1.0"
+version = "0.1.1"
 description = "A client for the Rex server API: typed methods and events, terminal streams, file transfers and tunnels"
 readme = "README.md"
 keywords = ["rex", "terminal", "multiplexer", "websocket", "client"]

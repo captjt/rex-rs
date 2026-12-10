@@ -14,6 +14,8 @@ rex-rs = "0.1"
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 ```
 
+It runs on Linux and macOS (Apple silicon and Intel). Windows isn't supported.
+
 The library is named `rex`:
 
 ```rust,no_run

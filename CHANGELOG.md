@@ -1,9 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.1.1 (2026-12-10)
 
 - Connecting through a Unix socket path longer than the platform allows (103 bytes on macOS)
   fails with an error that says so, instead of the operating system's "invalid argument".
+- The README states the supported platforms: Linux and macOS, on Apple silicon and Intel.
 
 ## 0.1.0 (2026-12-10)
 
