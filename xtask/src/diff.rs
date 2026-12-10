@@ -96,3 +96,21 @@ pub fn summarize(old: &Surface, new: &Surface) -> Option<String> {
     }
     (any || !out.is_empty()).then_some(out)
 }
+
+/// How many items were added, removed, and changed across every section.
+pub fn counts(old: &Surface, new: &Surface) -> (usize, usize, usize) {
+    let empty = BTreeMap::new();
+    let (mut added, mut removed, mut changed) = (0, 0, 0);
+    for (section, new_items) in &new.sections {
+        let old_items = old.sections.get(section).unwrap_or(&empty);
+        added += new_items.keys().filter(|k| !old_items.contains_key(*k)).count();
+        removed += old_items.keys().filter(|k| !new_items.contains_key(*k)).count();
+        changed += new_items.iter().filter(|(k, v)| old_items.get(*k).is_some_and(|o| o != *v)).count();
+    }
+    for (section, old_items) in &old.sections {
+        if !new.sections.contains_key(section) {
+            removed += old_items.len();
+        }
+    }
+    (added, removed, changed)
+}

@@ -29,15 +29,43 @@ doesn't.
 ## Updating for a new Rex release
 
 1. Run the new Rex release locally (or point `REX_SERVER` at it).
-2. `cargo xtask fetch`. It snapshots the API, regenerates `src/api`, and prints what changed:
+2. `cargo xtask compat`, before regenerating. It checks whether the released crate still works
+   with the new server, and records the answer in `COMPATIBILITY.md` (see below).
+3. `cargo xtask fetch`. It snapshots the API, regenerates `src/api`, and prints what changed:
    methods, block methods, events, block events, flavors, and ordered methods that were added,
    removed, or changed shape.
-3. `cargo test`. The contract tests run every example the server publishes through the new types.
-4. `REX_LIVE=1 cargo test --test live -- --test-threads=1`. This decodes real results from the
+4. `cargo test`. The contract tests run every example the server publishes through the new types.
+5. `REX_LIVE=1 cargo test --test live -- --test-threads=1`. This decodes real results from the
    server, runs terminals, moves files both ways, and forwards TCP both ways.
-5. Check the hand-written layers against the changes (see below).
-6. Add the summary from step 2 to `CHANGELOG.md` and bump the version. A change to a generated
+6. Check the hand-written layers against the changes (see below).
+7. Run `cargo xtask compat` again, so the matrix records the regenerated crate too.
+8. Add the summary from step 3 to `CHANGELOG.md` and bump the version. A change to a generated
    type is a breaking change, so in 0.x it's a minor version bump.
+
+## Compatibility matrix
+
+`COMPATIBILITY.md` is generated from `compat/results.json` by `cargo xtask compat`. Each row is
+one Rex release tested with one rex-rs version:
+
+- **Handshake.** The crate speaks exactly one API revision (`rex::api::API_REVISION`). The
+  server's welcome says which revisions it speaks; if that range leaves out the crate's, the
+  server refuses and the row is marked incompatible. This is the signal that a Rex release breaks
+  the crate.
+- **Live tests.** `tests/live.rs` runs against the server.
+- **API drift.** How the server's API differs from the snapshot. On a newer server this is what
+  regenerating would add, not breakage.
+
+```sh
+cargo xtask compat                          # the running server
+cargo xtask compat --rex /path/to/rex       # a Rex binary, started isolated and stopped after
+cargo xtask compat --server ADDR --no-live  # handshake and drift only
+cargo xtask compat --render                 # rewrite COMPATIBILITY.md from results.json
+```
+
+`--rex` starts the binary with `rex server run` on its own socket and state directory with an
+empty config and no restored sessions, so it touches nothing of yours. On macOS, Rex.app keeps
+its server builds under `~/Library/Application Support/com.superlogical.rex/RexServer/Versions/`.
+The command exits with an error if any server is incompatible or fails a live test.
 
 `cargo xtask diff OLD_SCHEMA_DIR` prints the same summary between any two snapshots, such as
 one from an earlier release.

@@ -380,6 +380,14 @@ impl Client {
             "connected to Rex"
         );
 
+        if welcome.api_server_revision > crate::api::API_REVISION {
+            tracing::info!(
+                server_revision = welcome.api_server_revision,
+                client_revision = crate::api::API_REVISION,
+                "the Rex server speaks a newer API revision; it translates messages to this client's revision"
+            );
+        }
+
         let (sink, stream) = ws.split();
         let (out_tx, out_rx) = mpsc::unbounded_channel();
         let (events, _) = broadcast::channel(options.event_capacity);
@@ -429,6 +437,15 @@ impl Client {
     /// The API revision this connection uses.
     pub fn api_revision(&self) -> u32 {
         self.inner.welcome.api_revision
+    }
+
+    /// The newest API revision the server speaks.
+    ///
+    /// When it is above [`crate::api::API_REVISION`], the server translates every message to this
+    /// crate's revision, so everything keeps working, but methods and fields added since then
+    /// aren't in the generated types. `COMPATIBILITY.md` records which Rex releases have been tested.
+    pub fn server_api_revision(&self) -> u32 {
+        self.inner.welcome.api_server_revision
     }
 
     /// The server this client is connected to.

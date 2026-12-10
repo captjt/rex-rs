@@ -125,6 +125,10 @@ Rex numbers every change to its API with a revision. This crate's types are gene
 revision (`rex::api::API_REVISION`), and the client asks the server for exactly that one. A newer
 server translates its messages to that revision, so it keeps working unchanged. An older server
 that doesn't speak it is refused with `Error::NoCommonRevision`.
+`client.server_api_revision()` tells you whether the server is newer.
+
+[COMPATIBILITY.md](https://github.com/captjt/rex-rs/blob/main/COMPATIBILITY.md) lists the Rex
+releases each rex-rs release has been tested against.
 
 ## Features
 
@@ -149,6 +153,7 @@ The schema snapshot in `crates/rex/schema` and the generated code in `crates/rex
 from a running server. With the new release running locally:
 
 ```sh
+cargo xtask compat    # does the current release still work with it? records the result
 cargo xtask fetch     # snapshot the API, regenerate, and print what changed
 cargo test
 REX_LIVE=1 cargo test --test live -- --test-threads=1

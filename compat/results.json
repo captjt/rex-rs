@@ -1,0 +1,30 @@
+{
+  "results": [
+    {
+      "rex_version": "1.0.1",
+      "rex_commit": "fd6318a2a8b1aeb29f554dc25d55aaaa8febbdb0",
+      "platform": "darwin_arm64",
+      "server_revisions": [
+        0,
+        31
+      ],
+      "rex_rs": "0.1.0",
+      "rex_rs_commit": "044da90",
+      "api_revision": 31,
+      "snapshot_rex_version": "1.0.1",
+      "result": "exact",
+      "note": "",
+      "live": {
+        "passed": 6,
+        "failed": 0,
+        "failures": []
+      },
+      "api_drift": {
+        "added": 0,
+        "removed": 0,
+        "changed": 0
+      },
+      "date": "2026-12-10"
+    }
+  ]
+}

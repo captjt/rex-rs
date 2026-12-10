@@ -5,6 +5,7 @@
 //! cargo xtask generate                # regenerate crates/rex/src/api from the snapshot
 //! cargo xtask check                   # fail if the generated code is out of date with the snapshot
 //! cargo xtask diff OLD_SCHEMA_DIR      # summarize API changes between two snapshots
+//! cargo xtask compat [--rex PATH]...   # test against Rex servers and update COMPATIBILITY.md
 //! ```
 //!
 //! `fetch` prints the same summary of what changed since the previous snapshot.
@@ -13,6 +14,7 @@
 //! socket, the same order the library uses.
 
 mod codegen;
+mod compat;
 mod diff;
 mod fetch;
 mod llms;
@@ -42,7 +44,9 @@ fn main() -> Result<()> {
                 None if before.is_some() => println!("\nno API changes"),
                 None => {}
             }
+            println!("\nrun `cargo xtask compat` to record this server in COMPATIBILITY.md");
         }
+        "compat" => compat::run(&root, &rest)?,
         "diff" => {
             // Compares the snapshot with the one in another checkout or git ref's files.
             let other = rest.first().map(PathBuf::from).context("usage: cargo xtask diff <old schema dir>")?;
@@ -60,7 +64,9 @@ fn main() -> Result<()> {
             codegen::generate(&schema_dir, &out_dir, true)?;
             println!("generated code is up to date");
         }
-        _ => bail!("usage: cargo xtask <fetch [--server ADDR] | derive | generate | check | diff OLD_SCHEMA_DIR>"),
+        _ => bail!(
+            "usage: cargo xtask <fetch [--server ADDR] | derive | generate | check | diff OLD_SCHEMA_DIR | compat [--server ADDR] [--rex PATH] [--no-live] [--no-record] [--render]>"
+        ),
     }
     Ok(())
 }

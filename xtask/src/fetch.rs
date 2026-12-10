@@ -182,3 +182,55 @@ pub fn fetch(server: Option<&str>, schema_dir: &Path) -> Result<()> {
         Ok(())
     })
 }
+
+/// What a server said to a client that speaks exactly one API revision.
+pub struct Probe {
+    /// The welcome, if the server accepted the revision.
+    pub welcome: Option<Value>,
+    /// The close status and reason, if it refused.
+    pub refused: Option<(u16, String)>,
+    /// `server.version`, read at the server's newest revision.
+    pub version: Value,
+}
+
+/// Connects as a client that speaks only `revision`, the way the library does, and reports
+/// whether the server accepts it.
+pub fn probe(server: Option<&str>, revision: u64) -> Result<Probe> {
+    let addr = resolve(server)?;
+    let rt = tokio::runtime::Runtime::new()?;
+    rt.block_on(async {
+        let io = dial(&addr).await?;
+        let mut req = format!("ws://{}/api/control", host_header(&addr)).into_client_request()?;
+        req.headers_mut().insert("Sec-WebSocket-Protocol", HeaderValue::from_static("rex.control.v1"));
+        let (mut ws, _) = tokio_tungstenite::client_async(req, io).await?;
+        let hello = json!({
+            "type": "hello",
+            "api_revision": revision,
+            "api_min_revision": revision,
+            "client": {"kind": "other", "name": "rex-rs-xtask-compat"},
+        });
+        ws.send(Message::text(hello.to_string())).await?;
+        let (mut welcome, mut refused) = (None, None);
+        while let Some(msg) = ws.next().await {
+            match msg {
+                Ok(Message::Text(t)) => {
+                    welcome = Some(serde_json::from_str::<Value>(&t)?);
+                    break;
+                }
+                Ok(Message::Close(f)) => {
+                    refused =
+                        Some(f.map(|f| (u16::from(f.code), f.reason.to_string())).unwrap_or((1005, String::new())));
+                    break;
+                }
+                Ok(_) => {}
+                Err(e) => {
+                    refused = Some((1006, e.to_string()));
+                    break;
+                }
+            }
+        }
+        let _ = ws.close(None).await;
+        let (_, version) = control_call(&addr, "server.version", json!({})).await?;
+        Ok(Probe { welcome, refused, version })
+    })
+}
