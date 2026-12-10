@@ -2,7 +2,7 @@
 name = "rex-rs"
 version = "0.1.0"
 description = "A client for the Rex server API: typed methods and events, terminal streams, file transfers and tunnels"
-readme = "../../README.md"
+readme = "README.md"
 keywords = ["rex", "terminal", "multiplexer", "websocket", "client"]
 categories = ["api-bindings", "asynchronous", "network-programming"]
 edition.workspace = true

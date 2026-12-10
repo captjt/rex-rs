@@ -1,0 +1,70 @@
+name: Release
+
+# Publishes rex-rs to crates.io when a version tag such as v0.2.0 is pushed.
+#
+# Publishing authenticates with crates.io trusted publishing: no stored token. crates.io only
+# allows that for a crate that already exists, so the very first release reads a
+# CARGO_REGISTRY_TOKEN secret from the `release` environment instead. Once that release is out,
+# add this workflow as the crate's trusted publisher on crates.io and delete the secret.
+# MAINTAINING.md has the steps.
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+
+  publish:
+    needs: ci
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: write # create the GitHub release
+      id-token: write # trusted publishing
+    env:
+      BOOTSTRAP_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Check the tag matches the crate version and changelog
+        id: version
+        run: |
+          tag="${GITHUB_REF_NAME#v}"
+          version="$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[] | select(.name == "rex-rs") | .version')"
+          if [ "$tag" != "$version" ]; then
+            echo "::error::tag $GITHUB_REF_NAME doesn't match rex-rs version $version in crates/rex/Cargo.toml"
+            exit 1
+          fi
+          heading="$(grep -E "^## ${version//./\\.}( |$)" CHANGELOG.md || true)"
+          if [ -z "$heading" ]; then
+            echo "::error::CHANGELOG.md has no '## $version' section"
+            exit 1
+          fi
+          if echo "$heading" | grep -qi unreleased; then
+            echo "::error::CHANGELOG.md still marks $version as unreleased"
+            exit 1
+          fi
+          # The section's text becomes the GitHub release's notes.
+          awk -v h="$heading" '$0 == h {on=1; next} on && /^## / {exit} on' CHANGELOG.md > release-notes.md
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Authenticate with crates.io
+        id: auth
+        if: env.BOOTSTRAP_TOKEN == ''
+        uses: rust-lang/crates-io-auth-action@v1
+
+      - name: Publish
+        run: cargo publish -p rex-rs
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token || env.BOOTSTRAP_TOKEN }}
+
+      - name: Create the GitHub release
+        run: gh release create "$GITHUB_REF_NAME" --title "rex-rs ${{ steps.version.outputs.version }}" --notes-file release-notes.md --verify-tag
+        env:
+          GH_TOKEN: ${{ github.token }}

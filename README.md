@@ -44,7 +44,7 @@ after itself.
 
 | Module | What it does |
 | --- | --- |
-| [`rex::api`](crates/rex/src/api) | A typed params struct and result type for every method, block method, event, and flavor option the server describes. Generated from the server's own schema. |
+| [`rex::api`](https://github.com/captjt/rex-rs/tree/main/crates/rex/src/api) | A typed params struct and result type for every method, block method, event, and flavor option the server describes. Generated from the server's own schema. |
 | `rex::Client` | The control connection: typed calls, raw calls, events with sequence numbers, reconnecting. |
 | `rex::layout` | Window layouts: trees of blocks and splits for `session.create`, `session.new_window`, `session.new_split` and `session.new_layer`. |
 | `rex::Terminal` | Drive one terminal: type, read the screen, wait for text, a line, quiet, or the program's exit. |
@@ -154,7 +154,7 @@ cargo test
 REX_LIVE=1 cargo test --test live -- --test-threads=1
 ```
 
-[MAINTAINING.md](MAINTAINING.md) has the details.
+[MAINTAINING.md](https://github.com/captjt/rex-rs/blob/main/MAINTAINING.md) has the details.
 
 ## License
 

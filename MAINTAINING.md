@@ -83,3 +83,35 @@ the server behaves, and the live tests check it.
 
 The mock server in `src/testing.rs` copies the server's protocol behavior, so update it alongside
 these.
+
+## Releasing
+
+Releases publish from GitHub Actions (`.github/workflows/release.yml`) when a version tag is
+pushed. The workflow runs the full CI checks, checks that the tag matches the version in
+`crates/rex/Cargo.toml` and that `CHANGELOG.md` has a dated section for it, publishes to
+crates.io, and creates a GitHub release with that section as its notes.
+
+1. Set `version` in `crates/rex/Cargo.toml`, and give the version's `CHANGELOG.md` section a date
+   in place of `(unreleased)`, such as `## 0.2.0 (2027-01-15)`.
+2. Commit, push, and wait for CI to pass on `main`.
+3. Tag and push the tag:
+   ```sh
+   git tag v0.2.0 && git push origin v0.2.0
+   ```
+
+Publishing runs in the `release` environment, which accepts only `v*` tags.
+
+### Authentication
+
+The workflow authenticates with crates.io trusted publishing, so no token is stored. crates.io
+only allows trusted publishing for a crate that already exists, so the first release used a
+token instead:
+
+1. On crates.io, create an API token with the `publish-new` and `publish-update` scopes.
+2. Add it as the `CARGO_REGISTRY_TOKEN` secret of the `release` environment (repository
+   Settings → Environments → release).
+3. Push the first tag. With the secret present, the workflow publishes with it.
+4. On crates.io, open the crate's Settings → Trusted Publishing and add a GitHub publisher:
+   owner `captjt`, repository `rex-rs`, workflow `release.yml`, environment `release`.
+5. Delete the secret from the environment and revoke the token on crates.io. Later releases use
+   trusted publishing.
