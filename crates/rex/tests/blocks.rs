@@ -1,0 +1,337 @@
+//! Creating blocks, block availability, opening files, and drag and drop, against the
+//! in-process mock server.
+
+mod common;
+
+use common::assert_requests_valid;
+use rex::api::events::{BlockAvailabilityChanged, BlockClosed, SessionEvent};
+use rex::api::{self, terminal::ShellOptions, types::Availability};
+use rex::dnd::{self, Cell, DropItem};
+use rex::files::FileBrowser;
+use rex::open::{Item, Viewer};
+use rex::testing::MockServer;
+use rex::{BlockRef, ErrorCode};
+use serde_json::{Value, json};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+const T: Duration = Duration::from_secs(5);
+
+/// Answers `session.describe_block` for each block in `blocks`: (block ID, creator, host_id).
+fn describe(server: &MockServer, blocks: &'static [(&'static str, &'static str, &'static str)]) {
+    server.on("session.describe_block", move |p| {
+        let id = p["block_id"].as_str().unwrap();
+        let (_, creator, host) = blocks.iter().find(|(b, _, _)| *b == id).expect("a described block");
+        Ok(json!({"block": {
+            "block_id": id, "label": "b", "creator_name": creator, "host_id": host, "placement": "placed",
+            "ui": ["terminal"], "drag": true, "drop": ["file", "directory"],
+        }}))
+    });
+}
+
+async fn wait_for_request(server: &MockServer, method: &str, count: usize) {
+    tokio::time::timeout(T, async {
+        while server.requests().iter().filter(|r| r.method == method).count() < count {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("the request arrives");
+}
+
+#[tokio::test]
+async fn new_block_sends_its_label_host_and_options() {
+    let server = MockServer::start().await;
+    server.on("session.new_block", |p| {
+        assert_eq!(p["flavor"], "com.superlogical.terminal.shell");
+        assert_eq!(p["label"], "build");
+        assert_eq!(p["host"], "host:01");
+        assert_eq!(p["options"]["cwd"], "/src");
+        Ok(json!({"block_id": "block:2", "revision": 3}))
+    });
+    let client = server.client().await.unwrap();
+    let options = ShellOptions { cwd: Some("/src".into()), ..Default::default() };
+    let block = client.new_block("session:1", options).label("build").host("host:01").create().await.unwrap();
+    assert_eq!(block, BlockRef::new("session:1", "block:2"));
+    assert_requests_valid(&server);
+}
+
+#[tokio::test]
+async fn block_info_reads_how_to_draw_and_drop() {
+    let server = MockServer::start().await;
+    describe(&server, &[("block:1", "com.superlogical.fs", "h1")]);
+    let client = server.client().await.unwrap();
+    let info = client.block_info(&BlockRef::new("session:1", "block:1")).await.unwrap();
+    assert!(info.draws_as_terminal());
+    assert!(info.can_drag());
+    assert!(info.accepts_drop("directory"));
+    assert!(!info.accepts_drop("text/plain"));
+    assert_eq!(info.host_id.as_deref(), Some("h1"));
+    assert_requests_valid(&server);
+}
+
+/// Answers `session.describe_block` with each availability in turn, repeating the last: `None`
+/// fails with not_found, as for a closed block, and `Some(Value::Null)` is an available block.
+fn availabilities(server: &MockServer, answers: Vec<Option<Value>>) {
+    let answers = Arc::new(Mutex::new(answers));
+    server.on("session.describe_block", move |p| {
+        let mut answers = answers.lock().unwrap();
+        let answer = if answers.len() > 1 { answers.remove(0) } else { answers[0].clone() };
+        let Some(availability) = answer else {
+            return Err(rex::ApiError { code: ErrorCode::NotFound, message: "no such block".into(), status: 404 });
+        };
+        Ok(json!({"block": {
+            "block_id": p["block_id"], "label": "b", "creator_name": "com.example.plugin", "placement": "placed",
+            "availability": availability,
+        }}))
+    });
+}
+
+#[tokio::test]
+async fn waiting_for_a_block_returns_once_its_plugin_is_back() {
+    let server = MockServer::start().await;
+    let starting = json!({"state": "starting", "reason": "plugin_starting"});
+    availabilities(&server, vec![Some(starting)]);
+    let client = server.client().await.unwrap();
+    let block = BlockRef::new("session:1", "block:1");
+
+    let waiter = tokio::spawn({
+        let (client, block) = (client.clone(), block.clone());
+        async move { client.wait_until_available(&block, T).await }
+    });
+    wait_for_request(&server, "session.describe_block", 1).await;
+    // An event about another block, or one that's still unavailable, doesn't end the wait.
+    let still = Availability { state: "unavailable".into(), reason: "plugin_crashed".into(), ..Default::default() };
+    assert!(!still.is_starting());
+    server.emit_session(
+        "session:1",
+        SessionEvent::BlockAvailabilityChanged(BlockAvailabilityChanged {
+            block_id: "block:1".into(),
+            availability: Some(still),
+        }),
+    );
+    server.emit_session(
+        "session:1",
+        SessionEvent::BlockAvailabilityChanged(BlockAvailabilityChanged {
+            block_id: "block:9".into(),
+            availability: None,
+        }),
+    );
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert!(!waiter.is_finished());
+
+    server.emit_session(
+        "session:1",
+        SessionEvent::BlockAvailabilityChanged(BlockAvailabilityChanged {
+            block_id: "block:1".into(),
+            availability: None,
+        }),
+    );
+    tokio::time::timeout(T, waiter).await.unwrap().unwrap().unwrap();
+    assert_requests_valid(&server);
+}
+
+#[tokio::test]
+async fn waiting_for_an_available_block_returns_at_once() {
+    let server = MockServer::start().await;
+    availabilities(&server, vec![Some(Value::Null)]);
+    let client = server.client().await.unwrap();
+    client.wait_until_available(&BlockRef::new("session:1", "block:1"), T).await.unwrap();
+}
+
+#[tokio::test]
+async fn waiting_for_a_block_that_closes_fails() {
+    let server = MockServer::start().await;
+    let starting = json!({"state": "starting", "reason": "plugin_starting"});
+    // Starting at first; once it has closed, describing it fails.
+    availabilities(&server, vec![Some(starting), None]);
+    let client = server.client().await.unwrap();
+    let block = BlockRef::new("session:1", "block:1");
+    let waiter = tokio::spawn({
+        let (client, block) = (client.clone(), block.clone());
+        async move { client.wait_until_available(&block, T).await }
+    });
+    wait_for_request(&server, "session.describe_block", 1).await;
+    server.emit_session(
+        "session:1",
+        SessionEvent::BlockClosed(BlockClosed { block_id: "block:1".into(), ..Default::default() }),
+    );
+    let err = tokio::time::timeout(T, waiter).await.unwrap().unwrap().unwrap_err();
+    assert_eq!(err.code(), Some(&ErrorCode::NotFound), "{err}");
+}
+
+#[tokio::test]
+async fn open_items_and_viewers() {
+    let server = MockServer::start().await;
+    server.on("session.open_items", |p| {
+        assert_eq!(
+            p["items"],
+            json!([{"kind": "file", "path": "/r/report.csv", "size": 10}, {"kind": "directory", "path": "/r"}])
+        );
+        let flavor = match p["with"].as_str() {
+            // A viewer asks for the viewer flavor, and leaves the rest to the server.
+            Some(with) => {
+                assert_eq!(with, "com.superlogical.viewer.file");
+                assert!(p.get("index").is_none() && p.get("opener").is_none());
+                with
+            }
+            None => {
+                assert_eq!(p["index"], 1);
+                assert_eq!(p["opener"], "block:1");
+                assert_eq!(p["direction"], "vertical");
+                "com.example.table.grid"
+            }
+        };
+        Ok(json!({"block_id": "block:2", "flavor": flavor, "mime": "inode/directory", "revision": 4}))
+    });
+    server.on("com.superlogical.viewer.open", |p| {
+        assert_eq!(
+            p["args"],
+            json!({"items": [{"kind": "file", "name": "notes", "mime": "text/markdown", "path": "/r/notes"}], "index": 0})
+        );
+        Ok(json!({"declined": true}))
+    });
+    let client = server.client().await.unwrap();
+    let items = || [Item::file("/r/report.csv").size(10), Item::directory("/r")];
+
+    let opened = client
+        .open_items("session:1", items())
+        .index(1)
+        .beside("block:1")
+        .direction(api::types::Direction::Vertical)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(opened.block, BlockRef::new("session:1", "block:2"));
+    assert_eq!(opened.mime, "inode/directory");
+    assert!(!opened.is_viewer());
+
+    let viewer = Viewer::open(&client, "session:1", items()).await.unwrap();
+    assert_eq!(viewer.block(), &BlockRef::new("session:1", "block:2"));
+    let shown = viewer.show([Item::file("/r/notes").name("notes").mime("text/markdown")], 0).await.unwrap();
+    assert!(!shown, "the viewer declined");
+    assert_requests_valid(&server);
+}
+
+const TAR: &[u8] = b"a tar holding report.csv";
+
+fn drag_and_drop(server: &MockServer, dropped: Arc<Mutex<Vec<Value>>>, send: Value) {
+    server.on("com.superlogical.fs.drag", |p| {
+        assert_eq!(p["args"]["at"], json!({"x": 4, "y": 2}));
+        Ok(json!({"items": [{"kind": "file", "name": "report.csv", "size": 24, "path": "/r/report.csv", "ref": "drag:1"}]}))
+    });
+    server.on("com.superlogical.terminal.drop", move |p| {
+        dropped.lock().unwrap().push(p["args"].clone());
+        Ok(json!({"send": send}))
+    });
+}
+
+#[tokio::test]
+async fn a_drop_on_another_machine_relays_the_content() {
+    let server = MockServer::start().await;
+    describe(&server, &[("block:src", "com.superlogical.fs", "h1"), ("block:dst", "com.superlogical.terminal", "h2")]);
+    let dropped = Arc::new(Mutex::new(Vec::new()));
+    drag_and_drop(&server, dropped.clone(), json!([{"item": 0, "ref": "drop:1"}]));
+    let mut streams = server.serve_terminal_streams();
+    let client = server.client().await.unwrap();
+    let browser = FileBrowser::new(client.clone(), BlockRef::new("session:1", "block:src"));
+
+    let drag = browser.drag(Cell { x: 4, y: 2 }).await.unwrap();
+    assert_eq!(drag.items()[0].name.as_deref(), Some("report.csv"));
+    let target = BlockRef::new("session:1", "block:dst");
+    let relay = tokio::spawn({
+        let (client, target) = (client.clone(), target.clone());
+        async move { drag.drop_on(&client, &target, Some(Cell { x: 0, y: 0 })).await }
+    });
+    // The source's drag ref serves the tar; the target's drop ref takes it.
+    let source = tokio::time::timeout(T, streams.recv()).await.unwrap().unwrap();
+    source.push(TAR);
+    source.finish();
+    source.end(1000, "");
+    let sink = tokio::time::timeout(T, streams.recv()).await.unwrap().unwrap();
+    tokio::time::timeout(T, sink.wait_client_finished()).await.unwrap();
+    sink.end(1000, "");
+    let result = tokio::time::timeout(T, relay).await.unwrap().unwrap().unwrap();
+
+    assert_eq!(result.sent, 1);
+    assert_eq!(sink.received_from_client(), TAR);
+    // Another machine gets neither the path nor the source's ref.
+    let args = dropped.lock().unwrap()[0].clone();
+    assert_eq!(args, json!({"at": {"x": 0, "y": 0}, "items": [{"kind": "file", "name": "report.csv", "size": 24}]}));
+    let connects: Vec<Value> =
+        server.requests().into_iter().filter(|r| r.method == "data.connect").map(|r| r.payload).collect();
+    assert_eq!(connects[0]["block_id"], "block:src");
+    assert_eq!(connects[0]["data_ref_id"], "drag:1");
+    assert_eq!(connects[1]["block_id"], "block:dst");
+    assert_eq!(connects[1]["data_ref_id"], "drop:1");
+    assert_requests_valid(&server);
+}
+
+#[tokio::test]
+async fn a_drop_on_the_same_machine_sends_the_path() {
+    let server = MockServer::start().await;
+    describe(&server, &[("block:src", "com.superlogical.fs", "h1"), ("block:dst", "com.superlogical.terminal", "h1")]);
+    let dropped = Arc::new(Mutex::new(Vec::new()));
+    drag_and_drop(&server, dropped.clone(), Value::Null);
+    let client = server.client().await.unwrap();
+    let source = BlockRef::new("session:1", "block:src");
+
+    let drag = dnd::drag(&client, &source, Cell { x: 4, y: 2 }).await.unwrap();
+    let result = drag.drop_on(&client, &BlockRef::new("session:1", "block:dst"), None).await.unwrap();
+    assert_eq!(result.sent, 0);
+    let args = dropped.lock().unwrap()[0].clone();
+    assert_eq!(args, json!({"items": [{"kind": "file", "name": "report.csv", "size": 24, "path": "/r/report.csv"}]}));
+    assert!(server.requests().iter().all(|r| r.method != "data.connect"));
+    assert_requests_valid(&server);
+}
+
+#[tokio::test]
+async fn items_from_elsewhere_drop_and_send_their_own_tar() {
+    let server = MockServer::start().await;
+    describe(&server, &[("block:dst", "com.superlogical.terminal", "h2")]);
+    let dropped = Arc::new(Mutex::new(Vec::new()));
+    drag_and_drop(&server, dropped.clone(), json!([{"item": 0, "ref": "drop:7"}]));
+    let mut streams = server.serve_terminal_streams();
+    let client = server.client().await.unwrap();
+    let target = BlockRef::new("session:1", "block:dst");
+
+    let item = DropItem {
+        kind: "file".into(),
+        name: Some("a.txt".into()),
+        r#ref: Some("never sent".into()),
+        ..Default::default()
+    };
+    let wanted = dnd::drop(&client, &target, None, vec![item]).await.unwrap();
+    assert_eq!(wanted[0].r#ref, "drop:7");
+    assert_eq!(dropped.lock().unwrap()[0], json!({"items": [{"kind": "file", "name": "a.txt"}]}));
+    let sending = tokio::spawn({
+        let (client, target) = (client.clone(), target.clone());
+        async move { dnd::send(&client, &target, "drop:7", TAR).await }
+    });
+    let sink = tokio::time::timeout(T, streams.recv()).await.unwrap().unwrap();
+    tokio::time::timeout(T, sink.wait_client_finished()).await.unwrap();
+    sink.end(1000, "");
+    tokio::time::timeout(T, sending).await.unwrap().unwrap().unwrap();
+    assert_eq!(sink.received_from_client(), TAR);
+    assert_requests_valid(&server);
+}
+
+#[tokio::test]
+async fn the_mock_honors_a_requested_channel_nonce() {
+    let server = MockServer::start().await;
+    let mut streams = server.serve_terminal_streams();
+    let client = server.client().await.unwrap();
+    let connect = |nonce: Option<&str>| api::data::Connect {
+        session_id: "session:1".into(),
+        block_id: "block:1".into(),
+        data_ref_id: "terminal".into(),
+        subprotocol: None,
+        channel_nonce: nonce.map(str::to_owned),
+    };
+    client.call(connect(Some("77"))).await.unwrap();
+    assert_eq!(streams.recv().await.unwrap().nonce(), 77);
+    client.call(connect(None)).await.unwrap();
+    assert_ne!(streams.recv().await.unwrap().nonce(), 77);
+    let err = client.call(connect(Some("0"))).await.unwrap_err();
+    assert_eq!(err.code(), Some(&ErrorCode::BadRequest));
+}

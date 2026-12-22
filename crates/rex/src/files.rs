@@ -4,12 +4,13 @@
 //!   relative paths resolved in the terminal's working directory.
 //! - [`Fs`] moves files and directories as tar archives through a filesystem block
 //!   (`com.superlogical.fs.fs`).
+//! - [`FileBrowser`] drives a file browser block (`com.superlogical.fs.browser`): read its
+//!   selection, and drag files out of it.
 
 use crate::api::{self, fs as f, terminal as t};
 use crate::client::{BlockRef, Client};
 use crate::data::bytes::{BytesStream, new_ref};
 use crate::error::Result;
-use crate::layout::FlavorOptions;
 use crate::terminal::Terminal;
 
 /// A downloaded file.
@@ -86,26 +87,8 @@ impl Fs {
     /// against `working_dir`, or the home directory without one.
     pub async fn open(client: &Client, session_id: &str, working_dir: Option<&str>) -> Result<Self> {
         let options = f::FsOptions { working_dir: working_dir.map(str::to_owned) };
-        let created = client
-            .call(api::session::NewBlock {
-                session_id: session_id.to_owned(),
-                flavor: f::FsOptions::FLAVOR.to_owned(),
-                options: serde_json::to_value(options).unwrap_or_default(),
-                label: Some("rex-rs files".into()),
-                host: None,
-                idempotency_key: None,
-            })
-            .await?;
-        Ok(Self {
-            client: client.clone(),
-            block: BlockRef::new(
-                session_id,
-                created.block_id.ok_or_else(|| crate::Error::Incomplete {
-                    method: "session.new_block".into(),
-                    detail: "no block_id in the result".into(),
-                })?,
-            ),
-        })
+        let block = client.new_block(session_id, options).label("rex-rs files").create().await?;
+        Ok(Self::new(client.clone(), block))
     }
 
     /// Uses an existing filesystem block.
@@ -162,6 +145,68 @@ impl Fs {
         let mut stream = BytesStream::open_with_ticket(self.client.endpoint(), &info.ticket).await?;
         stream.write_all_and_finish(tar).await?;
         Ok(info)
+    }
+
+    /// Closes the block.
+    pub async fn close(self) -> Result<()> {
+        self.client
+            .call(api::block::Close {
+                session_id: self.block.session_id.clone(),
+                block_id: Some(self.block.block_id.clone()),
+                ..Default::default()
+            })
+            .await
+            .map(|_| ())
+    }
+}
+
+/// A file browser block (`com.superlogical.fs.browser`), which lists a directory for a person to
+/// move through, open files from, and drag files out of.
+///
+/// A browser draws from the terminal stream, and only once something has opened that stream:
+/// open [`FileBrowser::stream`], or show it in Rex.app, before you [`FileBrowser::drag`] from it.
+#[derive(Debug, Clone)]
+pub struct FileBrowser {
+    client: Client,
+    block: BlockRef,
+}
+
+impl FileBrowser {
+    /// Creates a file browser in a session the client is attached to, listing `working_dir`, or
+    /// the home directory without one. The block is detached from every window; place it with
+    /// `session.new_split`, or create the browser in a layout instead. To run it on another host,
+    /// create the block with [`Client::new_block`] and pass it to [`FileBrowser::new`].
+    pub async fn open(client: &Client, session_id: &str, working_dir: Option<&str>) -> Result<Self> {
+        let options = f::BrowserOptions { working_dir: working_dir.map(str::to_owned) };
+        let block = client.new_block(session_id, options).create().await?;
+        Ok(Self::new(client.clone(), block))
+    }
+
+    /// Uses an existing file browser block.
+    pub fn new(client: Client, block: BlockRef) -> Self {
+        Self { client, block }
+    }
+
+    /// The block.
+    pub fn block(&self) -> &BlockRef {
+        &self.block
+    }
+
+    /// The file, directory or link selected in the browser, if any. It never downloads a file
+    /// from cloud storage.
+    pub async fn selected(&self) -> Result<Option<f::selected::Item>> {
+        Ok(self.client.call_block(&self.block, f::Selected {}).await?.items.into_iter().next())
+    }
+
+    /// What can be dragged from the cell at `at`, counted from 0 at the block's top left. Drop it
+    /// on another block with [`Drag::drop_on`](crate::dnd::Drag::drop_on).
+    pub async fn drag(&self, at: crate::dnd::Cell) -> Result<crate::dnd::Drag> {
+        crate::dnd::drag(&self.client, &self.block, at).await
+    }
+
+    /// Opens the stream the browser draws to. The client must be attached to the session.
+    pub async fn stream(&self) -> Result<crate::data::TerminalStream> {
+        crate::data::TerminalStream::open(&self.client, &self.block).await
     }
 
     /// Closes the block.

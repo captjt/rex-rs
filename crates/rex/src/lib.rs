@@ -4,13 +4,16 @@
 
 #[rustfmt::skip]
 pub mod api;
+pub mod blocks;
 mod client;
 pub mod data;
+pub mod dnd;
 pub mod endpoint;
 pub mod error;
 pub mod files;
 pub mod layout;
 pub mod method;
+pub mod open;
 mod terminal;
 #[cfg(all(feature = "testing", unix))]
 #[cfg_attr(docsrs, doc(cfg(feature = "testing")))]
