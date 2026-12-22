@@ -3,6 +3,8 @@
 The feeds are the ones Rex.app itself checks for updates: stable, and preview, which ships Rex
 servers before they're stable and lists the stable builds too. Each release's notes name the Rex
 server version it bundles, such as "Rex 1.0.1 (`<commit>`)", which is what the API depends on.
+`preview` says whether that version is a pre-release, such as 1.1.0-preview.2, whichever feed
+listed it.
 
 Usage: python3 latest_rex.py [--channel stable|preview] [FEED_FILE]
        (reads the channel's live feed without FEED_FILE; the channel defaults to stable)
@@ -49,6 +51,7 @@ def latest(feed_xml):
         "build": str(build(item)),
         "server_version": m.group(1) if m else None,
         "server_commit": m.group(2) if m else None,
+        "preview": bool(m and "-" in m.group(1)),
         "published": item.findtext("pubDate"),
         "dmg_url": enclosure.get("url") if enclosure is not None else None,
         "notes": notes.strip(),

@@ -4,8 +4,9 @@ name: Rex updates
 # stable. When a feed ships a Rex server version this crate hasn't been generated from, this
 # downloads the release, checks its signature, runs its server isolated on a macOS runner, and
 # opens an issue that says whether the released crate still works with it and what changed in the
-# API. A preview's issue is also labeled `preview`. The regenerated code is attached to the run as
-# an artifact.
+# API. A pre-release's issue is also labeled `preview`. The preview feed lists stable releases too;
+# those are left to the stable schedule. The regenerated code is attached to the run as an
+# artifact.
 
 on:
   schedule:
@@ -67,11 +68,15 @@ jobs:
           FORCE: ${{ inputs.force }}
         run: |
           version="$(echo "$RELEASE" | jq -r .server_version)"
+          preview="$(echo "$RELEASE" | jq -r .preview)"
           snapshot="$(jq -r .rex_version crates/rex/schema/source.json)"
           existing="$(gh issue list --repo "$GITHUB_REPOSITORY" --state all --label rex-update --search "\"Rex $version\" in:title" --json number --jq 'length')"
           echo "latest Rex server: $version; crate generated from: $snapshot; issues for it: $existing"
           if [ "$FORCE" = "true" ]; then
             echo "new=true" >> "$GITHUB_OUTPUT"
+          elif [ "$REX_CHANNEL" = "preview" ] && [ "$preview" != "true" ]; then
+            echo "a stable release; the stable schedule covers it"
+            echo "new=false" >> "$GITHUB_OUTPUT"
           elif [ "$version" = "$snapshot" ] || [ "$existing" != "0" ]; then
             echo "nothing new"
             echo "new=false" >> "$GITHUB_OUTPUT"
@@ -160,6 +165,7 @@ jobs:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           version="$(echo "$RELEASE" | jq -r .server_version)"
+          preview="$(echo "$RELEASE" | jq -r .preview)"
           snapshot="$(jq -r .rex_version crates/rex/schema/source.json)"
           revision="$(jq -r .api_revision crates/rex/schema/source.json)"
           compat="$RUNNER_TEMP/compat.json"
@@ -178,14 +184,14 @@ jobs:
           else
             verdict="no API changes"
           fi
-          if [ "$REX_CHANNEL" = "preview" ]; then
+          if [ "$preview" = "true" ]; then
             labels="$labels,preview"
           fi
           title="Rex $version released: $verdict"
 
           {
             echo "Rex.app $(echo "$RELEASE" | jq -r .app_version) (build $(echo "$RELEASE" | jq -r .build)), published $(echo "$RELEASE" | jq -r .published), bundles Rex server **$version** (\`$(echo "$RELEASE" | jq -r .server_commit)\`). rex-rs is generated from Rex $snapshot, API revision $revision."
-            if [ "$REX_CHANNEL" = "preview" ]; then
+            if [ "$preview" = "true" ]; then
               echo
               echo "**This is a preview**, from Rex.app's preview feed. Follow it on a branch named for the release, such as \`rex-1.1\`, and don't release from that branch as an ordinary version: a crate generated from a preview refuses every server on the stable release. See MAINTAINING.md, \"Rex previews\"."
             fi
@@ -243,7 +249,7 @@ jobs:
             echo "- [ ] Check the hand-written layers the changes touch"
             echo "- [ ] \`cargo test\` and \`REX_LIVE=1 cargo test --test live -- --test-threads=1\`"
             echo "- [ ] \`cargo xtask compat\` again for the regenerated crate"
-            if [ "$REX_CHANNEL" = "preview" ]; then
+            if [ "$preview" = "true" ]; then
               echo "- [ ] Commit to the release's branch; merge to main and release once the release is stable"
             else
               echo "- [ ] Changelog, version bump, release"
