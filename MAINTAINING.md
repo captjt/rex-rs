@@ -54,6 +54,18 @@ Then, with the new release running locally:
 8. Add the summary from step 3 to `CHANGELOG.md` and bump the version. A change to a generated
    type is a breaking change, so in 0.x it's a minor version bump.
 
+### Rex previews
+
+Rex.app's preview feed (`https://dl.superlogical.com/public/rex-app/preview/appcast.xml`) ships
+Rex servers before they're stable; the update watcher reads only the stable feed. Follow a
+preview on a branch named for the release, such as `rex-1.1`: with Rex.app on the preview
+channel, run the steps above with `cargo xtask fetch --rex PATH`, so the live tests run against
+an isolated server instead of your own sessions.
+
+Don't release from a preview branch as an ordinary version. The crate requires its own API
+revision, so a crate generated from a preview refuses every server on the stable release. Merge
+the branch to `main` once the release is stable, after fetching from the stable build.
+
 ## Compatibility matrix
 
 `COMPATIBILITY.md` is generated from `compat/results.json` by `cargo xtask compat`. Each row is
