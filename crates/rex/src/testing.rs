@@ -18,7 +18,7 @@
 //! # Ok(()) }
 //! ```
 
-use crate::api::events::ServerEvent;
+use crate::api::events::{ServerEvent, SessionEnvelope, SessionEvent};
 use crate::client::Client;
 use crate::data::codec::{self, ClientHandshake, DataWelcome, RejectReason, Ticket, Token};
 use crate::endpoint::Endpoint;
@@ -193,6 +193,12 @@ impl MockServer {
         }
     }
 
+    /// Sends a session event, such as `block_availability_changed`, to every control
+    /// connection, wrapped in a `session_event` for `session_id`.
+    pub fn emit_session(&self, session_id: &str, event: SessionEvent) {
+        self.emit(ServerEvent::Session(SessionEnvelope { session_id: session_id.to_owned(), event }));
+    }
+
     /// Sends a raw JSON message to every control connection, such as a message type a newer
     /// server might add.
     pub fn send_raw(&self, message: Value) {
@@ -222,13 +228,19 @@ impl MockServer {
     /// Creates a data stream and returns its ticket, as `data.connect` or `download_begin`
     /// would. Feed it with the returned handle.
     pub fn data_stream(&self, subprotocol: &str) -> (String, MockStream) {
+        self.data_stream_with_nonce(subprotocol, None)
+    }
+
+    /// Like [`MockServer::data_stream`], with the channel nonce a `data.connect` call asked for
+    /// in `channel_nonce`. Without one, the server picks it.
+    pub fn data_stream_with_nonce(&self, subprotocol: &str, nonce: Option<u64>) -> (String, MockStream) {
         let mut state = self.state.lock().unwrap();
         let idx = state.streams.len();
         let ticket: Ticket = rand16(idx as u64 + 1);
         state.streams.push(StreamState {
             subprotocol: subprotocol.to_owned(),
             log: Vec::new(),
-            nonce: 0x5eed_0000 + idx as u64 + 1,
+            nonce: nonce.unwrap_or(0x5eed_0000 + idx as u64 + 1),
             token: rand16(idx as u64 + 1000),
             ended: None,
             conn: None,
@@ -240,14 +252,23 @@ impl MockServer {
         (codec::encode_ticket(&ticket), MockStream { state: self.state.clone(), idx })
     }
 
-    /// Answers `data.connect` with a new terminal stream for every call, and returns the
-    /// handles in the order the client asks for them.
+    /// Answers `data.connect` with a new stream for every call, and returns the handles in the
+    /// order the client asks for them. Each stream uses the subprotocol the call names, or the
+    /// terminal stream's, and the channel nonce it asks for in `channel_nonce`.
     pub fn serve_terminal_streams(&self) -> mpsc::UnboundedReceiver<MockStream> {
         let (tx, rx) = mpsc::unbounded_channel();
         let server = self.clone();
         self.on("data.connect", move |p| {
             let sub = p["subprotocol"].as_str().unwrap_or(crate::data::TERMINAL_SUBPROTOCOL).to_owned();
-            let (ticket, stream) = server.data_stream(&sub);
+            let nonce = match p.get("channel_nonce").and_then(Value::as_str) {
+                None => None,
+                Some(n) => Some(n.parse::<u64>().ok().filter(|n| *n != 0).ok_or_else(|| ApiError {
+                    code: ErrorCode::BadRequest,
+                    message: format!("channel_nonce {n:?} isn't a decimal number from 1 to 2^64-1"),
+                    status: 400,
+                })?),
+            };
+            let (ticket, stream) = server.data_stream_with_nonce(&sub, nonce);
             let _ = tx.send(stream);
             Ok(json!({"ticket": ticket, "expires_in_ms": 60000}))
         });
