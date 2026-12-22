@@ -59,14 +59,49 @@ impl Terminal {
         Ok(u64::try_from(out.bytes_written).unwrap_or(0))
     }
 
-    /// Types a line and presses Enter.
+    /// Sends text, pastes, and key presses in one write, so no other input can land between them,
+    /// and returns the number of bytes queued. If the server doesn't know a kind of part, nothing
+    /// is sent.
+    ///
+    /// ```no_run
+    /// # async fn demo(term: rex::Terminal) -> rex::Result<()> {
+    /// use rex::InputPart;
+    /// term.input([InputPart::key("ctrl+u"), InputPart::text("make"), InputPart::key("enter")]).await?;
+    /// # Ok(()) }
+    /// ```
+    pub async fn input(&self, parts: impl IntoIterator<Item = InputPart>) -> Result<u64> {
+        let parts = parts.into_iter().map(InputPart::into_wire).collect();
+        let out = self.client.call_block(&self.block, t::Input { parts }).await?;
+        Ok(u64::try_from(out.bytes_written).unwrap_or(0))
+    }
+
+    /// Types a line and presses Enter, in one write.
     pub async fn send_line(&self, line: impl AsRef<str>) -> Result<()> {
-        self.write(format!("{}\n", line.as_ref())).await.map(|_| ())
+        self.input([InputPart::text(line.as_ref()), InputPart::key("enter")]).await.map(|_| ())
+    }
+
+    /// Pastes text. If the program has turned on bracketed paste, it receives the text as one
+    /// paste; otherwise each newline becomes a carriage return.
+    pub async fn paste(&self, text: impl Into<String>) -> Result<()> {
+        self.input([InputPart::paste(text)]).await.map(|_| ())
+    }
+
+    /// Pastes text and presses Enter in one write, which submits it whether or not the program
+    /// has turned on bracketed paste. Use it to give multi-line text to a program that reads it as
+    /// one entry, such as a prompt for a coding agent.
+    pub async fn submit(&self, text: impl Into<String>) -> Result<()> {
+        self.input([InputPart::paste(text), InputPart::key("enter")]).await.map(|_| ())
+    }
+
+    /// Presses a key, written as in a key binding, such as `enter`, `up`, or `ctrl+c`. The key
+    /// is encoded for the program's keyboard modes.
+    pub async fn press(&self, key: impl Into<String>) -> Result<()> {
+        self.input([InputPart::key(key)]).await.map(|_| ())
     }
 
     /// Presses Ctrl-C.
     pub async fn interrupt(&self) -> Result<()> {
-        self.write("\u{3}").await.map(|_| ())
+        self.press("ctrl+c").await
     }
 
     /// The screen and scrollback as plain text, with trailing spaces trimmed and wrapped lines
@@ -210,6 +245,46 @@ impl Terminal {
                 },
                 None => tokio::time::sleep(POLL.min(remaining)).await,
             }
+        }
+    }
+}
+
+/// One part of [`Terminal::input`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum InputPart {
+    /// Text sent exactly as given, as [`Terminal::write`] sends it. It may hold escape sequences.
+    Text(String),
+    /// Text sent as a paste: wrapped in paste markers if the program has turned on bracketed
+    /// paste, and otherwise with each newline turned into a carriage return. Control characters
+    /// that could act as commands are replaced with spaces.
+    Paste(String),
+    /// A key pressed and released, written as in a key binding, such as `enter` or `ctrl+c`. It is
+    /// encoded for the program's keyboard modes and doesn't trigger key bindings.
+    Key(String),
+}
+
+impl InputPart {
+    /// Text sent exactly as given.
+    pub fn text(text: impl Into<String>) -> Self {
+        Self::Text(text.into())
+    }
+
+    /// Text sent as a paste.
+    pub fn paste(text: impl Into<String>) -> Self {
+        Self::Paste(text.into())
+    }
+
+    /// A key press, such as `enter` or `ctrl+c`.
+    pub fn key(key: impl Into<String>) -> Self {
+        Self::Key(key.into())
+    }
+
+    fn into_wire(self) -> t::input::Part {
+        match self {
+            Self::Text(text) => t::input::Part { text: Some(text), ..Default::default() },
+            Self::Paste(paste) => t::input::Part { paste: Some(paste), ..Default::default() },
+            Self::Key(key) => t::input::Part { key: Some(key), ..Default::default() },
         }
     }
 }

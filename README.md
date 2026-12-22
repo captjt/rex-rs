@@ -54,8 +54,8 @@ after itself.
 | [`rex::api`](https://github.com/captjt/rex-rs/tree/main/crates/rex/src/api) | A typed params struct and result type for every method, block method, event, and flavor option the server describes. Generated from the server's own schema. |
 | `rex::Client` | The control connection: typed calls, raw calls, events with sequence numbers, reconnecting. |
 | `rex::layout` | Window layouts: trees of blocks and splits for `session.create`, `session.new_window`, `session.new_split` and `session.new_layer`. |
-| `rex::Terminal` | Drive one terminal: type, read the screen, wait for text, a line, quiet, or the program's exit. |
-| `rex::data` | Data connections: a terminal's output stream (with Rex's own messages split out) and byte streams. Streams resume after a dropped connection without losing or repeating bytes. |
+| `rex::Terminal` | Drive one terminal: type, paste, and press keys in one write, read the screen, wait for text, a line, quiet, or the program's exit. |
+| `rex::data` | Data connections: the terminal stream (with Rex's own messages split out), which terminals, file viewers and file browsers serve, and byte streams. Streams resume after a dropped connection without losing or repeating bytes. |
 | `rex::files` | Download and upload single files through a terminal, or files and directories as tar archives through a filesystem block. |
 | `rex::tunnel` | Forward TCP connections through the server in either direction. |
 | `rex::testing` | An in-process mock server for tests (feature `testing`). |

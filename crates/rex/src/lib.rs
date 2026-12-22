@@ -26,4 +26,4 @@ pub use client::{
 pub use endpoint::Endpoint;
 pub use error::{ApiError, CloseInfo, Error, ErrorCode, Result};
 pub use method::{BlockMethod, Method};
-pub use terminal::Terminal;
+pub use terminal::{InputPart, Terminal};
