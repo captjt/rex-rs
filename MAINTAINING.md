@@ -28,15 +28,15 @@ doesn't.
 
 ## Updating for a new Rex release
 
-`.github/workflows/rex-updates.yml` watches Rex.app's stable update feed daily. When a release
-bundles a Rex server version this crate isn't generated from, it downloads the release, refuses
-it unless it's signed by Rex's developer team, runs its server isolated on a macOS runner, and
-opens an issue labeled `rex-update`, plus `breaking` if the released crate doesn't work with it or
-`api-changes` if the API changed. The issue says whether the crate still works, lists the API
-changes, says whether the regenerated crate passes the tests, and links the run, whose artifact
-holds the regenerated snapshot and code. Run it by hand with
+`.github/workflows/rex-updates.yml` watches Rex.app's stable and preview update feeds daily (see
+"Rex previews" below). When a release bundles a Rex server version this crate isn't generated
+from, it downloads the release, refuses it unless it's signed by Rex's developer team, runs its
+server isolated on a macOS runner, and opens an issue labeled `rex-update`, plus `breaking` if the
+released crate doesn't work with it or `api-changes` if the API changed. The issue says whether
+the crate still works, lists the API changes, says whether the regenerated crate passes the tests,
+and links the run, whose artifact holds the regenerated snapshot and code. Run it by hand with
 `gh workflow run rex-updates.yml -f force=true -f dry_run=true` to see the issue it would open
-without opening it.
+without opening it; add `-f channel=preview` for the preview feed.
 
 Then, with the new release running locally:
 
@@ -53,6 +53,18 @@ Then, with the new release running locally:
 7. Run `cargo xtask compat` again, so the matrix records the regenerated crate too.
 8. Add the summary from step 3 to `CHANGELOG.md` and bump the version. A change to a generated
    type is a breaking change, so in 0.x it's a minor version bump.
+
+### Rex previews
+
+Rex.app's preview feed ships Rex servers before they're stable. The update watcher reads it too,
+and labels those issues `preview`. Follow a preview on a branch named for the release, such as
+`rex-1.1`: with Rex.app on the preview channel, run the steps above with
+`cargo xtask fetch --rex PATH`, so the live tests run against an isolated server instead of your
+own sessions.
+
+Don't release from a preview branch as an ordinary version. The crate requires its own API
+revision, so a crate generated from a preview refuses every server on the stable release. Merge
+the branch to `main` once the release is stable, after fetching from the stable build.
 
 ## Compatibility matrix
 
