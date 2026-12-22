@@ -278,3 +278,105 @@ async fn keepalive_pings_keep_a_quiet_connection_open() {
     assert!(!client.is_closed());
     client.call(api::session::List {}).await.unwrap();
 }
+
+/// The code and message of a call's error, if it failed with one from the server.
+async fn refusal(client: &Client, method: &str, payload: serde_json::Value) -> Option<(ErrorCode, String)> {
+    match client.call_raw(method, payload).await {
+        Ok(_) => None,
+        Err(Error::Api { error, .. }) => Some((error.code, error.message)),
+        Err(e) => panic!("{method}: {e}"),
+    }
+}
+
+/// A mock that requires attaching, with the session methods scripted to succeed.
+async fn attach_mock() -> MockServer {
+    let server = MockServer::start().await;
+    server.require_attach();
+    for method in ["session.attach", "session.attach_all", "session.detach", "session.new_window", "session.view"] {
+        server.reply(method, json!({}));
+    }
+    server.reply("data.connect", json!({"ticket": "t"}));
+    server.reply("session.own_block", json!({}));
+    server.reply("client.list", json!({"clients": []}));
+    server
+}
+
+#[tokio::test]
+async fn the_mock_can_refuse_calls_before_attaching() {
+    let server = attach_mock().await;
+    let client = server.client().await.unwrap();
+    let new_window = |id: &str| json!({"session_id": id, "layout": {"block": {"flavor": "f"}}});
+
+    let (code, message) = refusal(&client, "session.new_window", new_window("session:a")).await.unwrap();
+    assert_eq!((code, message.as_str()), (ErrorCode::Conflict, "stream is not attached to session session:a"));
+    // Calls that name no session, and those the server exempts, work at once.
+    assert_eq!(refusal(&client, "client.list", json!({"session_id": "session:a"})).await, None);
+    assert_eq!(refusal(&client, "session.detach", json!({"session_id": "session:a"})).await, None);
+
+    // Attaching opens that session only, until detaching.
+    assert_eq!(refusal(&client, "session.attach", json!({"session_id": "session:a"})).await, None);
+    assert_eq!(refusal(&client, "session.new_window", new_window("session:a")).await, None);
+    assert_eq!(refusal(&client, "data.connect", json!({"session_id": "session:a", "block_id": "b"})).await, None);
+    assert!(refusal(&client, "session.new_window", new_window("session:b")).await.is_some());
+    // Another client isn't attached.
+    let other = server.client().await.unwrap();
+    assert!(refusal(&other, "session.new_window", new_window("session:a")).await.is_some());
+    assert_eq!(refusal(&client, "session.detach", json!({"session_id": "session:a"})).await, None);
+    assert!(refusal(&client, "session.new_window", new_window("session:a")).await.is_some());
+
+    // Without require_attach, the mock answers as scripted.
+    let lenient = MockServer::start().await;
+    lenient.reply("session.view", json!({}));
+    let client = lenient.client().await.unwrap();
+    assert_eq!(refusal(&client, "session.view", json!({"session_id": "session:a"})).await, None);
+}
+
+#[tokio::test]
+async fn attach_all_in_the_mock_is_not_enough_for_data_or_ownership() {
+    let server = attach_mock().await;
+    let client = server.client().await.unwrap();
+    assert_eq!(refusal(&client, "session.attach_all", json!({"event_scope": "session"})).await, None);
+    assert_eq!(refusal(&client, "session.view", json!({"session_id": "session:a"})).await, None);
+    let (code, _) =
+        refusal(&client, "data.connect", json!({"session_id": "session:a", "block_id": "b"})).await.unwrap();
+    assert_eq!(code, ErrorCode::Conflict);
+    let (code, message) =
+        refusal(&client, "session.own_block", json!({"session_id": "session:a", "block_id": "b"})).await.unwrap();
+    assert_eq!(
+        (code, message.as_str()),
+        (ErrorCode::BadRequest, "the caller must be a client attached to the session")
+    );
+}
+
+#[tokio::test]
+async fn bootstrap_in_the_mock_attaches_the_sessions_it_returns() {
+    let server = attach_mock().await;
+    server.reply(
+        "session.bootstrap",
+        json!({
+            "selected_session": null,
+            "attached_sessions": [{"session": {"session_id": "session:a"}}, {"session": {"session_id": "session:b"}}],
+        }),
+    );
+    let client = server.client().await.unwrap();
+    let bootstrap = json!({"event_scope": "session", "attach_session_ids": ["session:a", "session:b"]});
+    assert_eq!(refusal(&client, "session.bootstrap", bootstrap).await, None);
+    for id in ["session:a", "session:b"] {
+        assert_eq!(refusal(&client, "data.connect", json!({"session_id": id, "block_id": "b"})).await, None);
+    }
+    // Every session is usable, but only those attached take data connections.
+    assert_eq!(refusal(&client, "session.view", json!({"session_id": "session:c"})).await, None);
+    assert!(refusal(&client, "data.connect", json!({"session_id": "session:c", "block_id": "b"})).await.is_some());
+}
+
+#[tokio::test]
+async fn attachments_in_the_mock_survive_a_resumed_connection() {
+    let server = attach_mock().await;
+    let client = server.client().await.unwrap();
+    assert_eq!(refusal(&client, "session.attach", json!({"session_id": "session:a"})).await, None);
+    server.drop_controls();
+    tokio::time::timeout(T, client.closed()).await.unwrap();
+    let again = client.reconnect().await.unwrap();
+    assert!(again.resumed());
+    assert_eq!(refusal(&again, "session.view", json!({"session_id": "session:a"})).await, None);
+}

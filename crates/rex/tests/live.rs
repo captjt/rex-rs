@@ -116,10 +116,33 @@ async fn read_only_methods_decode_into_generated_types() {
 #[tokio::test]
 async fn calls_naming_an_unattached_session_conflict() {
     live_test!();
-    with_session(Layout::shell(), |_, session_id, _| async move {
+    // The rule MockServer::require_attach follows.
+    with_session(Layout::shell(), |_, session_id, blocks| async move {
         let other = connect().await;
-        let err = other.call(api::session::View { session_id }).await.unwrap_err();
-        assert_eq!(err.code(), Some(&rex::ErrorCode::Conflict), "{err}");
+        let conflicts = |err: rex::Error| assert_eq!(err.code(), Some(&rex::ErrorCode::Conflict), "{err}");
+        conflicts(other.call(api::session::View { session_id: session_id.clone() }).await.unwrap_err());
+        let window = api::session::NewWindow {
+            session_id: session_id.clone(),
+            window_label: None,
+            layout: Layout::shell(),
+            focus: Some(false),
+            idempotency_key: None,
+        };
+        conflicts(other.call(window).await.unwrap_err());
+
+        // attach_all lets a connection use the session, but not open data connections to its
+        // blocks or own them.
+        other.call(api::session::AttachAll { event_scope: "session".into() }).await.unwrap();
+        other.call(api::session::View { session_id: session_id.clone() }).await.unwrap();
+        let block = BlockRef::new(&session_id, &blocks[0]);
+        conflicts(TerminalStream::open(&other, &block).await.unwrap_err());
+        let own = api::session::OwnBlock {
+            session_id: session_id.clone(),
+            block_ids: vec![Some(blocks[0].clone())],
+            mode: None,
+        };
+        let err = other.call(own).await.unwrap_err();
+        assert_eq!(err.code(), Some(&rex::ErrorCode::BadRequest), "{err}");
     })
     .await;
 }

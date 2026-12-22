@@ -2,7 +2,8 @@
 //!
 //! It speaks the real control and data protocols over a Unix socket, so code under test uses an
 //! ordinary [`crate::Client`]. You script how it answers each method, push events and
-//! stream bytes, and break connections to test recovery.
+//! stream bytes, and break connections to test recovery. [`MockServer::require_attach`] makes it
+//! refuse calls on a session the client hasn't attached to, as the server does.
 //!
 //! ```
 //! # #[tokio::main(flavor = "current_thread")] async fn main() -> rex::Result<()> {
@@ -25,7 +26,7 @@ use crate::endpoint::Endpoint;
 use crate::error::{ApiError, ErrorCode};
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -90,6 +91,18 @@ struct State {
     max_message_bytes: usize,
     resumable_clients: HashMap<String, String>,
     next_client: u64,
+    require_attach: bool,
+    /// What each client is attached to, by client ID. Attachments belong to the client, so a
+    /// resumed connection keeps them.
+    attachments: HashMap<String, Attachment>,
+}
+
+#[derive(Default)]
+struct Attachment {
+    /// Sessions attached with `session.attach` or `session.bootstrap`.
+    sessions: HashSet<String>,
+    /// Whether `session.attach_all` or `session.bootstrap` let the client use every session.
+    all: bool,
 }
 
 /// An in-process Rex server for tests.
@@ -153,6 +166,26 @@ impl MockServer {
     /// Sets the message limit the welcome announces. Defaults to 1 MiB.
     pub fn set_max_message_bytes(&self, n: usize) {
         self.state.lock().unwrap().max_message_bytes = n;
+    }
+
+    /// Refuses calls the way the server does when the connection isn't attached to the session
+    /// they name. Off by default, because scripted tests often call methods on sessions they never
+    /// attach; turn it on to catch a call made before attaching, which the server refuses.
+    ///
+    /// Once on, a call whose `session_id` names a session fails with `conflict` ("stream is not
+    /// attached to session …") until a scripted `session.attach` or `session.bootstrap` attaches
+    /// the client to it, or a `session.attach_all` succeeds. As on the server:
+    ///
+    /// - `session.create` doesn't attach, and `session.detach` ends an attachment.
+    /// - `client.list`, `client.perform`, `session.detach`, and the attach methods don't need one.
+    /// - `data.connect`, `session.own_block`, and `session.disown_block` need `session.attach` or
+    ///   `session.bootstrap`; `session.attach_all` isn't enough.
+    /// - Attachments belong to the client, so they survive a resumed reconnection.
+    ///
+    /// The mock doesn't know which sessions exist, so an unknown session fails with `conflict`
+    /// where the server answers `session_not_found`.
+    pub fn require_attach(&self) {
+        self.state.lock().unwrap().require_attach = true;
     }
 
     /// Answers a method. The handler gets the request's arguments and returns the result or an
@@ -471,7 +504,7 @@ async fn control(ws: ServerWs, state: Arc<Mutex<State>>) {
         let _ = tx.send(ConnCmd::Send(Message::Close(Some(frame))));
         return;
     }
-    let (welcome, seq) = {
+    let (welcome, seq, client_id) = {
         let mut st = state.lock().unwrap();
         st.hellos.push(hello.clone());
         let (srv_min, srv_max) = st.revision;
@@ -506,7 +539,7 @@ async fn control(ws: ServerWs, state: Arc<Mutex<State>>) {
             "api_server_revision": srv_max,
             "api_min_revision": srv_min,
         });
-        (welcome, seq)
+        (welcome, seq, client_id)
     };
     let _ = tx.send(ConnCmd::Send(Message::text(welcome.to_string())));
 
@@ -533,23 +566,29 @@ async fn control(ws: ServerWs, state: Arc<Mutex<State>>) {
         let id = req["id"].clone();
         let method = req["method"].as_str().unwrap_or_default().to_owned();
         let payload = req.get("payload").cloned().unwrap_or(Value::Null);
-        let handler = {
+        let (handler, refused) = {
             let mut st = state.lock().unwrap();
             st.requests.push(Recorded { method: method.clone(), payload: payload.clone() });
-            st.handlers.get(&method).cloned()
+            let refused = if st.require_attach { attach_refusal(&st, &client_id, &method, &payload) } else { None };
+            (st.handlers.get(&method).cloned(), refused)
         };
         let tx = tx.clone();
         let seq = seq.clone();
+        let (state, client_id) = (state.clone(), client_id.clone());
         // Run handlers concurrently, as the server does, so responses can arrive out of order.
         tokio::spawn(async move {
-            let result = match handler {
-                Some(h) => h(payload),
-                None => Err(ApiError {
+            let result = match (refused, handler) {
+                (Some(e), _) => Err(e),
+                (None, Some(h)) => h(payload.clone()),
+                (None, None) => Err(ApiError {
                     code: ErrorCode::MethodNotFound,
                     status: 404,
                     message: format!("unknown method {method}"),
                 }),
             };
+            if let Ok(result) = &result {
+                record_attachment(&state, &client_id, &method, &payload, result);
+            }
             let seq = seq.load(Ordering::SeqCst);
             let resp = match result {
                 Ok(p) => json!({"type": "response", "id": id, "seq": seq, "payload": p}),
@@ -560,6 +599,83 @@ async fn control(ws: ServerWs, state: Arc<Mutex<State>>) {
     }
     let mut st = state.lock().unwrap();
     st.controls.retain(|c| !c.tx.same_channel(&tx));
+}
+
+/// The error the server gives a call naming a session the client isn't attached to, if this one
+/// does. See [`MockServer::require_attach`].
+fn attach_refusal(st: &State, client_id: &str, method: &str, payload: &Value) -> Option<ApiError> {
+    const EXEMPT: &[&str] = &[
+        "session.attach",
+        "session.attach_all",
+        "session.bootstrap",
+        "session.detach",
+        "client.list",
+        "client.perform",
+    ];
+    if EXEMPT.contains(&method) {
+        return None;
+    }
+    // client.action and client.key skip the check when they address the server.
+    if method.starts_with("client.") && payload.get("server").is_some_and(|v| !v.is_null()) {
+        return None;
+    }
+    let session_id = payload["session_id"].as_str()?;
+    let attachment = st.attachments.get(client_id);
+    let attached = attachment.is_some_and(|a| a.sessions.contains(session_id));
+    let all = attachment.is_some_and(|a| a.all);
+    let not_attached = || ApiError {
+        code: ErrorCode::Conflict,
+        status: 409,
+        message: format!("stream is not attached to session {session_id}"),
+    };
+    match method {
+        _ if attached => None,
+        _ if !all => Some(not_attached()),
+        "data.connect" => Some(not_attached()),
+        "session.own_block" | "session.disown_block" => Some(ApiError {
+            code: ErrorCode::BadRequest,
+            status: 400,
+            message: "the caller must be a client attached to the session".to_owned(),
+        }),
+        _ => None,
+    }
+}
+
+/// Notes what a successful call attached or detached.
+fn record_attachment(state: &Mutex<State>, client_id: &str, method: &str, payload: &Value, result: &Value) {
+    let mut st = state.lock().unwrap();
+    let session_id = payload["session_id"].as_str().map(str::to_owned);
+    match method {
+        "session.attach" => {
+            let a = st.attachments.entry(client_id.to_owned()).or_default();
+            a.sessions.extend(session_id);
+        }
+        "session.attach_all" => st.attachments.entry(client_id.to_owned()).or_default().all = true,
+        "session.bootstrap" => {
+            let a = st.attachments.entry(client_id.to_owned()).or_default();
+            a.all = true;
+            let selected = std::iter::once(&result["selected_session"]);
+            let listed = result["attached_sessions"].as_array().into_iter().flatten();
+            for entry in selected.chain(listed) {
+                if let Some(id) = entry["session"]["session_id"].as_str() {
+                    a.sessions.insert(id.to_owned());
+                }
+            }
+        }
+        "session.detach" => {
+            if let (Some(a), Some(id)) = (st.attachments.get_mut(client_id), session_id) {
+                a.sessions.remove(&id);
+            }
+        }
+        "session.destroy" => {
+            if let Some(id) = session_id {
+                for a in st.attachments.values_mut() {
+                    a.sessions.remove(&id);
+                }
+            }
+        }
+        _ => {}
+    }
 }
 
 async fn data(ws: ServerWs, state: Arc<Mutex<State>>, sub: String) {

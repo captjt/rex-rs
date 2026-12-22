@@ -30,6 +30,8 @@ version doesn't connect to Rex 1.0.1; use 0.1 with it.
   target as a tar archive.
 - `MockServer::emit_session` sends a session event, and mock data streams use the
   `channel_nonce` that `data.connect` asks for.
+- `MockServer::require_attach` refuses calls on a session the client hasn't attached to, as the
+  server does, so tests catch a call made before `session.attach`. It's off by default.
 - The live tests no longer assume the server shares the test's files or network: they make
   their files through the server, in temporary directories on its machine, and tunnel to
   themselves. That lets them run against a server on another machine, such as in a container.
