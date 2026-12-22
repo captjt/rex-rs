@@ -1,9 +1,215 @@
 {
   "creators": [
     {
+      "name": "com.superlogical.audio",
+      "title": "Audio",
+      "description": "Audio that a client sends to or receives from this machine.",
+      "api": {
+        "events": {
+          "status_changed": {
+            "type": "object",
+            "properties": {
+              "flavor": {
+                "type": "string",
+                "description": "The block's flavor: microphone or speaker."
+              },
+              "ready": {
+                "type": "boolean",
+                "description": "Whether audio sent now reaches the device."
+              },
+              "backend": {
+                "type": "string",
+                "description": "What plays the audio: coreaudio_driver, pipe_source, or none. Ignore a value you don't know."
+              },
+              "device": {
+                "type": "string",
+                "description": "The device's name as programs on the machine see it. Left out when there is none."
+              },
+              "listening": {
+                "type": "boolean",
+                "description": "Whether a program on the machine is recording from the device right now."
+              },
+              "playing": {
+                "type": "boolean",
+                "description": "Whether a program on the machine is playing audio into the device right now. Left out when false, and always for a microphone."
+              },
+              "source": {
+                "type": [
+                  "null",
+                  "object"
+                ],
+                "properties": {
+                  "client_id": {
+                    "type": "string",
+                    "description": "The client that owns the block."
+                  },
+                  "streaming": {
+                    "type": "boolean",
+                    "description": "Whether the owner's stream is open."
+                  }
+                },
+                "description": "The block's owner: whose audio a microphone plays, or who hears a speaker. Left out when the block has no owner.",
+                "required": [
+                  "client_id",
+                  "streaming"
+                ],
+                "additionalProperties": false
+              },
+              "problems": {
+                "type": [
+                  "null",
+                  "array"
+                ],
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "description": "The problem, such as driver_not_installed. Ignore a code you don't know and show the message."
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "A sentence for the person that says how to fix it."
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                },
+                "description": "What keeps ready false. Show the message of a code you don't know."
+              }
+            },
+            "required": [
+              "flavor",
+              "ready",
+              "backend",
+              "listening"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "methods": {
+          "status": {
+            "description": "Return whether the device is ready, whether a program is using it, and who owns the block.",
+            "input_schema": {
+              "type": "object",
+              "additionalProperties": false
+            },
+            "output_schema": {
+              "type": "object",
+              "properties": {
+                "flavor": {
+                  "type": "string",
+                  "description": "The block's flavor: microphone or speaker."
+                },
+                "ready": {
+                  "type": "boolean",
+                  "description": "Whether audio sent now reaches the device."
+                },
+                "backend": {
+                  "type": "string",
+                  "description": "What plays the audio: coreaudio_driver, pipe_source, or none. Ignore a value you don't know."
+                },
+                "device": {
+                  "type": "string",
+                  "description": "The device's name as programs on the machine see it. Left out when there is none."
+                },
+                "listening": {
+                  "type": "boolean",
+                  "description": "Whether a program on the machine is recording from the device right now."
+                },
+                "playing": {
+                  "type": "boolean",
+                  "description": "Whether a program on the machine is playing audio into the device right now. Left out when false, and always for a microphone."
+                },
+                "source": {
+                  "type": [
+                    "null",
+                    "object"
+                  ],
+                  "properties": {
+                    "client_id": {
+                      "type": "string",
+                      "description": "The client that owns the block."
+                    },
+                    "streaming": {
+                      "type": "boolean",
+                      "description": "Whether the owner's stream is open."
+                    }
+                  },
+                  "description": "The block's owner: whose audio a microphone plays, or who hears a speaker. Left out when the block has no owner.",
+                  "required": [
+                    "client_id",
+                    "streaming"
+                  ],
+                  "additionalProperties": false
+                },
+                "problems": {
+                  "type": [
+                    "null",
+                    "array"
+                  ],
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "code": {
+                        "type": "string",
+                        "description": "The problem, such as driver_not_installed. Ignore a code you don't know and show the message."
+                      },
+                      "message": {
+                        "type": "string",
+                        "description": "A sentence for the person that says how to fix it."
+                      }
+                    },
+                    "required": [
+                      "code",
+                      "message"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "description": "What keeps ready false. Show the message of a code you don't know."
+                }
+              },
+              "required": [
+                "flavor",
+                "ready",
+                "backend",
+                "listening"
+              ],
+              "additionalProperties": false
+            }
+          }
+        }
+      },
+      "flavors": [
+        {
+          "name": "microphone",
+          "flavor": "com.superlogical.audio.microphone",
+          "title": "Microphone",
+          "description": "Plays the owner's audio into Rex Microphone, a microphone of this machine.",
+          "options_schema": {
+            "type": "object",
+            "additionalProperties": false
+          }
+        },
+        {
+          "name": "speaker",
+          "flavor": "com.superlogical.audio.speaker",
+          "title": "Speaker",
+          "description": "Sends what programs play into Rex Speaker, a speaker of this machine, to the owner.",
+          "options_schema": {
+            "type": "object",
+            "additionalProperties": false
+          }
+        }
+      ]
+    },
+    {
       "name": "com.superlogical.fs",
       "title": "Files",
-      "description": "Copies files and directories between this machine and a client.",
+      "description": "Copies files and directories between this machine and a client, and browses its directories.",
       "api": {
         "methods": {
           "download_begin": {
@@ -72,6 +278,256 @@
               "additionalProperties": false
             }
           },
+          "drag": {
+            "description": "Returns what can be dragged from the cell at, for a client that is starting a drag. No items means there is nothing to drag there. Call it only on a block whose flavor sets drag.",
+            "input_schema": {
+              "type": "object",
+              "properties": {
+                "at": {
+                  "type": "object",
+                  "properties": {
+                    "x": {
+                      "type": "integer",
+                      "description": "The column, counting from 0 at the block's left edge."
+                    },
+                    "y": {
+                      "type": "integer",
+                      "description": "The row, counting from 0 at the block's top edge."
+                    }
+                  },
+                  "description": "The cell where the drag starts, counted as in a mouse event.",
+                  "required": [
+                    "x",
+                    "y"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "additionalProperties": false
+            },
+            "output_schema": {
+              "type": "object",
+              "properties": {
+                "items": {
+                  "type": [
+                    "null",
+                    "array"
+                  ],
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "description": "What the item is: file, directory or data. Treat any other value as data."
+                      },
+                      "name": {
+                        "type": "string",
+                        "description": "A single file name, such as report.pdf, never a path. Left out for data with no name."
+                      },
+                      "mime": {
+                        "type": "string",
+                        "description": "The media type without parameters, such as application/pdf. For a file it is usually guessed from the name. Left out when it is not known."
+                      },
+                      "size": {
+                        "type": [
+                          "null",
+                          "integer"
+                        ],
+                        "description": "The size in bytes. Left out when it is not known, as for a folder. An empty file has a size of 0."
+                      },
+                      "path": {
+                        "type": "string",
+                        "description": "The absolute path of the item on the machine that holds it: the source block's machine, or the client's own for an item from the client. Send it to a target only when the target block has the same host_id as that machine. Even then it is only a hint."
+                      },
+                      "data": {
+                        "type": "string",
+                        "description": "Small content such as text, base64 encoded. At most 64 KiB in total for all the items of one drag.",
+                        "contentEncoding": "base64"
+                      },
+                      "ref": {
+                        "type": "string",
+                        "description": "A data ref on the source block that serves the item's content. Never forward it to the target."
+                      }
+                    },
+                    "required": [
+                      "kind"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "description": "The things that can be dragged from the cell. Left out when there is nothing to drag there. That is not an error."
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "drop": {
+            "description": "Tells the block that items were dropped on the cell at. Leave at out for a drop with no position, such as a paste. The output is empty when the block needs nothing more. An error with the code refused means the block declined the items, and its message says why. Call it only on a block whose flavor lists drop.",
+            "input_schema": {
+              "type": "object",
+              "properties": {
+                "at": {
+                  "type": [
+                    "null",
+                    "object"
+                  ],
+                  "properties": {
+                    "x": {
+                      "type": "integer",
+                      "description": "The column, counting from 0 at the block's left edge."
+                    },
+                    "y": {
+                      "type": "integer",
+                      "description": "The row, counting from 0 at the block's top edge."
+                    }
+                  },
+                  "description": "The cell the items were dropped on, counted as in a mouse event. Left out when the drop has no position, as for a paste or a picked attachment. A drop with no position is not a drop on the top left cell.",
+                  "required": [
+                    "x",
+                    "y"
+                  ],
+                  "additionalProperties": false
+                },
+                "items": {
+                  "type": [
+                    "null",
+                    "array"
+                  ],
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "description": "What the item is: file, directory or data. Treat any other value as data."
+                      },
+                      "name": {
+                        "type": "string",
+                        "description": "A single file name, such as report.pdf, never a path. Left out for data with no name."
+                      },
+                      "mime": {
+                        "type": "string",
+                        "description": "The media type without parameters, such as application/pdf. For a file it is usually guessed from the name. Left out when it is not known."
+                      },
+                      "size": {
+                        "type": [
+                          "null",
+                          "integer"
+                        ],
+                        "description": "The size in bytes. Left out when it is not known, as for a folder. An empty file has a size of 0."
+                      },
+                      "path": {
+                        "type": "string",
+                        "description": "The absolute path of the item on the machine that holds it: the source block's machine, or the client's own for an item from the client. Send it to a target only when the target block has the same host_id as that machine. Even then it is only a hint."
+                      },
+                      "data": {
+                        "type": "string",
+                        "description": "Small content such as text, base64 encoded. At most 64 KiB in total for all the items of one drag.",
+                        "contentEncoding": "base64"
+                      },
+                      "ref": {
+                        "type": "string",
+                        "description": "A data ref on the source block that serves the item's content. Never forward it to the target."
+                      }
+                    },
+                    "required": [
+                      "kind"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "description": "The dropped items, from a source block's drag output or from the client's own machine. Include path only when the target block has the same host_id as the machine that holds the item. Never include ref."
+                }
+              },
+              "additionalProperties": false
+            },
+            "output_schema": {
+              "type": "object",
+              "properties": {
+                "send": {
+                  "type": [
+                    "null",
+                    "array"
+                  ],
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "item": {
+                        "type": "integer",
+                        "description": "The index of the item in the drop input's items."
+                      },
+                      "ref": {
+                        "type": "string",
+                        "description": "The data ref on the target block to send the item's content to."
+                      }
+                    },
+                    "required": [
+                      "item",
+                      "ref"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "description": "The items whose content the target wants, each with the data ref to send it to. Left out when the target needs nothing more."
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "selected": {
+            "description": "Return the file, folder or link that is selected in a file browser, with its path, type, size and modification time. The call never downloads a file from cloud storage. It works only on blocks of the browser flavor. Other blocks answer not_supported.",
+            "input_schema": {
+              "type": "object",
+              "additionalProperties": false
+            },
+            "output_schema": {
+              "type": "object",
+              "properties": {
+                "items": {
+                  "type": [
+                    "null",
+                    "array"
+                  ],
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "description": "What the entry is: file, directory, link or other. A device, socket or pipe is other. Treat any other value as other."
+                      },
+                      "name": {
+                        "type": "string",
+                        "description": "The entry's file name, such as report.pdf."
+                      },
+                      "path": {
+                        "type": "string",
+                        "description": "The entry's absolute path on the machine where the block is running. For a link, this is the path of the link itself."
+                      },
+                      "mime": {
+                        "type": "string",
+                        "description": "The media type without parameters, such as application/pdf. A folder has inode/directory. The type comes from the file's name and first bytes, or from the name alone if the file cannot be read or is only in cloud storage. For a link, this is the type of the file or folder it leads to. Left out for kind other, and when it is not known."
+                      },
+                      "size": {
+                        "type": [
+                          "null",
+                          "integer"
+                        ],
+                        "description": "The size of the file in bytes. For a link, the size of the file it leads to. Left out for a folder and when it is not known. An empty file has a size of 0."
+                      },
+                      "modified_at": {
+                        "type": "string",
+                        "description": "When the entry last changed. For a link, when the file or folder it leads to last changed. Left out when it is not known."
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "name",
+                      "path"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "description": "The selected entry. Left out when nothing is selected. It holds at most one entry, but a later version may return several."
+                }
+              },
+              "additionalProperties": false
+            }
+          },
           "upload_begin": {
             "description": "Prepare to receive files and directories from the client as a tar, and return the ticket for the rex.data.bytes.v1 stream that carries it. The client writes the tar and ends its input; the stream ends with ok once every file is in place.",
             "input_schema": {
@@ -136,10 +592,34 @@
       },
       "flavors": [
         {
+          "name": "browser",
+          "flavor": "com.superlogical.fs.browser",
+          "title": "File browser",
+          "description": "Shows the directories of the machine where the block is running, one at a time, and moves through them with the keyboard. It opens files in other blocks, copies paths to the clipboard, and takes the same file copies as the fs flavor, with relative paths in the directory on the screen. Files and folders can be dragged out of it, and files and folders dropped on it are copied into the directory on the screen.",
+          "options_schema": {
+            "type": "object",
+            "properties": {
+              "working_dir": {
+                "type": "string",
+                "description": "The directory that relative paths in requests are resolved against: an absolute path, or one starting with ~ for the home directory. On Windows, /C:/x means C:\\x, so the path from a file:///C:/x URL can be sent unchanged. It must exist. It does not limit which files the block can reach. Defaults to the home directory."
+              }
+            },
+            "additionalProperties": false
+          },
+          "ui": [
+            "terminal"
+          ],
+          "drag": true,
+          "drop": [
+            "file",
+            "directory"
+          ]
+        },
+        {
           "name": "fs",
           "flavor": "com.superlogical.fs.fs",
           "title": "Filesystem",
-          "description": "Acts as an interface to the filesystem where the block is running",
+          "description": "Copies files and directories between the machine where the block is running and a client. It has no view.",
           "options_schema": {
             "type": "object",
             "properties": {
@@ -621,7 +1101,7 @@
                     },
                     "untrusted_reason": {
                       "type": "string",
-                      "description": "Why Rex doesn't trust the record. 'wrapped': its process runs under a program, such as bwrap, that running the command alone would leave out. 'no_rule': no trust rule names the command. 'program_differs': its process isn't the program the command starts. 'flag_not_listed': its process was started with a flag the rule doesn't list. 'flag_value': a flag's values don't fit the rule. 'word_excepted': its process was started with a subcommand, such as run in crush run, that the rule lists in except because it means there is no interactive session. 'flags_differ': the command goes on after the part the rule names, and the rule allows nothing there. 'extra_argument': a detected program's command line has an argument that the rule doesn't name. 'dir_not_allowed': the command would start outside the directories the rule allows. 'launch_unreadable': the server couldn't read its process's command line. 'config_incomplete': init.lua failed before it finished loading, so nothing is trusted. Treat a value you don't know as not trusted, for a reason you can't name. Left out when there is no reason to give."
+                      "description": "Why Rex doesn't trust the record. 'wrapped': its process runs under a program, such as bwrap, that running the command alone would leave out. 'no_rule': no trust rule names the command. 'program_differs': its process isn't the program the command starts, or the command starts with a path that ends in the program's name but leads to a file other than the one its process runs. 'program_not_found': no absolute entry of the PATH its process was started with holds the command's program, or that PATH couldn't be read and the process the shell started isn't named after the program. 'program_in_dir': every file that PATH finds for the program lies inside the directory the command starts in, and none of them is the running program. 'flag_not_listed': its process was started with a flag the rule doesn't list. 'flag_value': a flag's values don't fit the rule. 'word_excepted': its process was started with a subcommand, such as run in crush run, that the rule lists in except because it means there is no interactive session. 'flags_differ': the command goes on after the part the rule names, and the rule allows nothing there. 'extra_argument': a detected program's command line has an argument that the rule doesn't name. 'dir_not_allowed': the command would start outside the directories the rule allows. 'launch_unreadable': the server couldn't read its process's command line. 'config_incomplete': init.lua failed before it finished loading, so nothing is trusted. Treat a value you don't know as not trusted, for a reason you can't name. Left out when there is no reason to give."
                     }
                   },
                   "required": [
@@ -1215,14 +1695,210 @@
               "additionalProperties": false
             }
           },
+          "drop": {
+            "description": "Tells the block that items were dropped on the cell at. Leave at out for a drop with no position, such as a paste. The output is empty when the block needs nothing more. An error with the code refused means the block declined the items, and its message says why. Call it only on a block whose flavor lists drop.",
+            "input_schema": {
+              "type": "object",
+              "properties": {
+                "at": {
+                  "type": [
+                    "null",
+                    "object"
+                  ],
+                  "properties": {
+                    "x": {
+                      "type": "integer",
+                      "description": "The column, counting from 0 at the block's left edge."
+                    },
+                    "y": {
+                      "type": "integer",
+                      "description": "The row, counting from 0 at the block's top edge."
+                    }
+                  },
+                  "description": "The cell the items were dropped on, counted as in a mouse event. Left out when the drop has no position, as for a paste or a picked attachment. A drop with no position is not a drop on the top left cell.",
+                  "required": [
+                    "x",
+                    "y"
+                  ],
+                  "additionalProperties": false
+                },
+                "items": {
+                  "type": [
+                    "null",
+                    "array"
+                  ],
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "description": "What the item is: file, directory or data. Treat any other value as data."
+                      },
+                      "name": {
+                        "type": "string",
+                        "description": "A single file name, such as report.pdf, never a path. Left out for data with no name."
+                      },
+                      "mime": {
+                        "type": "string",
+                        "description": "The media type without parameters, such as application/pdf. For a file it is usually guessed from the name. Left out when it is not known."
+                      },
+                      "size": {
+                        "type": [
+                          "null",
+                          "integer"
+                        ],
+                        "description": "The size in bytes. Left out when it is not known, as for a folder. An empty file has a size of 0."
+                      },
+                      "path": {
+                        "type": "string",
+                        "description": "The absolute path of the item on the machine that holds it: the source block's machine, or the client's own for an item from the client. Send it to a target only when the target block has the same host_id as that machine. Even then it is only a hint."
+                      },
+                      "data": {
+                        "type": "string",
+                        "description": "Small content such as text, base64 encoded. At most 64 KiB in total for all the items of one drag.",
+                        "contentEncoding": "base64"
+                      },
+                      "ref": {
+                        "type": "string",
+                        "description": "A data ref on the source block that serves the item's content. Never forward it to the target."
+                      }
+                    },
+                    "required": [
+                      "kind"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "description": "The dropped items, from a source block's drag output or from the client's own machine. Include path only when the target block has the same host_id as the machine that holds the item. Never include ref."
+                }
+              },
+              "additionalProperties": false
+            },
+            "output_schema": {
+              "type": "object",
+              "properties": {
+                "send": {
+                  "type": [
+                    "null",
+                    "array"
+                  ],
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "item": {
+                        "type": "integer",
+                        "description": "The index of the item in the drop input's items."
+                      },
+                      "ref": {
+                        "type": "string",
+                        "description": "The data ref on the target block to send the item's content to."
+                      }
+                    },
+                    "required": [
+                      "item",
+                      "ref"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "description": "The items whose content the target wants, each with the data ref to send it to. Left out when the target needs nothing more."
+                }
+              },
+              "additionalProperties": false
+            }
+          },
           "format": {
-            "description": "Get the screen and scrollback as plain text, HTML, or escape sequences.",
+            "description": "Get the screen and scrollback as plain text, HTML, or escape sequences. To get only part of the terminal, set area. Its from and to are each 'cursor' or a point such as {\"tag\": \"active\", \"x\": 0, \"y\": 0}. The tag 'active' counts rows from the top of the live screen, 'screen' counts from the top of the scrollback, and 'history' covers only the scrollback. While a full-screen program runs, 'active' and 'screen' both mean the program's screen. Examples: {\"area\": {\"from\": {\"tag\": \"active\", \"x\": 0, \"y\": 0}}} returns only the live screen. {\"area\": {\"to\": \"cursor\"}, \"trim\": true, \"unwrap\": true} returns everything up to the cursor. {\"area\": {\"from\": {\"tag\": \"active\", \"x\": 0, \"y\": 0}, \"to\": {\"tag\": \"active\", \"x\": 39, \"y\": 23}, \"rectangle\": true}} returns the left 40 columns of the live screen.",
             "input_schema": {
               "type": "object",
               "properties": {
                 "format": {
                   "type": "string",
                   "description": "The format to return: 'text' for plain text, 'html' for HTML with inline styles, or 'vt' for escape sequences that redraw the screen with its colors and styles. Defaults to 'text'."
+                },
+                "area": {
+                  "type": [
+                    "null",
+                    "object"
+                  ],
+                  "properties": {
+                    "from": {
+                      "type": [
+                        "null",
+                        "string",
+                        "object"
+                      ],
+                      "description": "The first cell, either 'cursor' or a point such as {\"tag\": \"active\", \"x\": 0, \"y\": 0}. If left out, the area starts at the first cell of the scrollback.",
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "description": "A cell of the terminal. Either the string 'cursor', which is the cell the cursor is on, or an object such as {\"tag\": \"active\", \"x\": 0, \"y\": 0}."
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "tag": {
+                              "type": "string",
+                              "description": "Where x and y count from. 'active' counts from the top left of the live screen. 'screen' counts from the first row of the scrollback and continues through the live screen. 'history' counts from the first row of the scrollback and ends at the last row above the live screen. While a full-screen program uses the alternate screen, 'active' and 'screen' both mean that program's screen, and 'history' has no rows."
+                            },
+                            "x": {
+                              "type": "integer",
+                              "description": "The column, counted from 0 at the left edge.",
+                              "minimum": 0
+                            },
+                            "y": {
+                              "type": "integer",
+                              "description": "The row, counted from 0 at the top.",
+                              "minimum": 0
+                            }
+                          }
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "to": {
+                      "type": [
+                        "null",
+                        "string",
+                        "object"
+                      ],
+                      "description": "The last cell, either 'cursor' or a point such as {\"tag\": \"active\", \"x\": 79, \"y\": 23}. If left out, the area ends at the last cell of the live screen.",
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "description": "A cell of the terminal. Either the string 'cursor', which is the cell the cursor is on, or an object such as {\"tag\": \"active\", \"x\": 0, \"y\": 0}."
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "tag": {
+                              "type": "string",
+                              "description": "Where x and y count from. 'active' counts from the top left of the live screen. 'screen' counts from the first row of the scrollback and continues through the live screen. 'history' counts from the first row of the scrollback and ends at the last row above the live screen. While a full-screen program uses the alternate screen, 'active' and 'screen' both mean that program's screen, and 'history' has no rows."
+                            },
+                            "x": {
+                              "type": "integer",
+                              "description": "The column, counted from 0 at the left edge.",
+                              "minimum": 0
+                            },
+                            "y": {
+                              "type": "integer",
+                              "description": "The row, counted from 0 at the top.",
+                              "minimum": 0
+                            }
+                          }
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "rectangle": {
+                      "type": "boolean",
+                      "description": "If true, the area is the block of cells with from and to at opposite corners, such as one column of a full-screen program. If false or left out, the area is every cell from from to to, read like text."
+                    }
+                  },
+                  "description": "Return only this part of the terminal. If left out, the reply holds the whole scrollback and live screen. Both ends are included, and they may be given in either order. If from is left out, the area starts at the first cell of the scrollback. If to is left out, it ends at the last cell of the live screen. For example, {\"from\": {\"tag\": \"active\", \"x\": 0, \"y\": 0}} is only the live screen, and {\"to\": \"cursor\"} is everything up to the cursor. Older servers ignore area and return everything, so the reply may hold more than the area.",
+                  "additionalProperties": false
                 },
                 "trim": {
                   "type": "boolean",
@@ -1292,7 +1968,7 @@
               "properties": {
                 "content": {
                   "type": "string",
-                  "description": "The screen and scrollback in the requested format. If id is set, this is only the first part."
+                  "description": "The screen and scrollback in the requested format, or only the area if the request set one. If id is set, this is only the first part."
                 },
                 "id": {
                   "type": "integer",
@@ -1310,6 +1986,65 @@
               },
               "required": [
                 "content"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "input": {
+            "description": "Send text, pastes, and key presses to the terminal in one write, so no other input can land between them. A paste followed by the enter key submits the text whether or not the program has turned on bracketed paste. If any part is of a kind this server does not know, the call fails and nothing is sent.",
+            "input_schema": {
+              "type": "object",
+              "properties": {
+                "parts": {
+                  "type": [
+                    "null",
+                    "array"
+                  ],
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "text": {
+                        "type": [
+                          "null",
+                          "string"
+                        ],
+                        "description": "Text to send exactly as given, as write sends its data. It may contain escape sequences."
+                      },
+                      "paste": {
+                        "type": [
+                          "null",
+                          "string"
+                        ],
+                        "description": "Text to send as a paste. If the program has turned on bracketed paste, the text is wrapped in paste markers. Otherwise each newline becomes a carriage return. Control characters that could act as commands are replaced with spaces."
+                      },
+                      "key": {
+                        "type": [
+                          "null",
+                          "string"
+                        ],
+                        "description": "A key to press and release, such as enter or ctrl+c, written as in a key binding. It is encoded for the program's keyboard modes and does not trigger key bindings."
+                      }
+                    },
+                    "additionalProperties": false
+                  },
+                  "description": "What to send, in order. Each part has exactly one of text, paste, or key. All parts are sent in one write, so no other input can land between them."
+                }
+              },
+              "required": [
+                "parts"
+              ],
+              "additionalProperties": false
+            },
+            "output_schema": {
+              "type": "object",
+              "properties": {
+                "bytes_written": {
+                  "type": "integer",
+                  "description": "The number of bytes queued once every part was encoded."
+                }
+              },
+              "required": [
+                "bytes_written"
               ],
               "additionalProperties": false
             }
@@ -1869,7 +2604,7 @@
                       },
                       "untrusted_reason": {
                         "type": "string",
-                        "description": "Why Rex doesn't trust the record. 'wrapped': its process runs under a program, such as bwrap, that running the command alone would leave out. 'no_rule': no trust rule names the command. 'program_differs': its process isn't the program the command starts. 'flag_not_listed': its process was started with a flag the rule doesn't list. 'flag_value': a flag's values don't fit the rule. 'word_excepted': its process was started with a subcommand, such as run in crush run, that the rule lists in except because it means there is no interactive session. 'flags_differ': the command goes on after the part the rule names, and the rule allows nothing there. 'extra_argument': a detected program's command line has an argument that the rule doesn't name. 'dir_not_allowed': the command would start outside the directories the rule allows. 'launch_unreadable': the server couldn't read its process's command line. 'config_incomplete': init.lua failed before it finished loading, so nothing is trusted. Treat a value you don't know as not trusted, for a reason you can't name. Left out when there is no reason to give."
+                        "description": "Why Rex doesn't trust the record. 'wrapped': its process runs under a program, such as bwrap, that running the command alone would leave out. 'no_rule': no trust rule names the command. 'program_differs': its process isn't the program the command starts, or the command starts with a path that ends in the program's name but leads to a file other than the one its process runs. 'program_not_found': no absolute entry of the PATH its process was started with holds the command's program, or that PATH couldn't be read and the process the shell started isn't named after the program. 'program_in_dir': every file that PATH finds for the program lies inside the directory the command starts in, and none of them is the running program. 'flag_not_listed': its process was started with a flag the rule doesn't list. 'flag_value': a flag's values don't fit the rule. 'word_excepted': its process was started with a subcommand, such as run in crush run, that the rule lists in except because it means there is no interactive session. 'flags_differ': the command goes on after the part the rule names, and the rule allows nothing there. 'extra_argument': a detected program's command line has an argument that the rule doesn't name. 'dir_not_allowed': the command would start outside the directories the rule allows. 'launch_unreadable': the server couldn't read its process's command line. 'config_incomplete': init.lua failed before it finished loading, so nothing is trusted. Treat a value you don't know as not trusted, for a reason you can't name. Left out when there is no reason to give."
                       },
                       "command": {
                         "type": "array",
@@ -1891,6 +2626,10 @@
                           "type": "string"
                         },
                         "description": "The environment variables a restart would set for command, as NAME=value entries sorted by name. Set only for a trusted record, and left out when there are none. Rex reads them from the environment the process was started with, and the trust rule decides which of them come back. A value can hold a secret, so don't log it."
+                      },
+                      "program_path": {
+                        "type": "string",
+                        "description": "The absolute path of the file a restart runs for the first element of command, such as /opt/homebrew/bin/codex. Rex either found it in the PATH the process was started with, or took it from the start of the reported command after checking that it leads to the running program. Set only for a trusted record whose command starts with a bare name, and left out otherwise."
                       }
                     },
                     "required": [
@@ -2559,7 +3298,14 @@
               }
             },
             "additionalProperties": false
-          }
+          },
+          "ui": [
+            "terminal"
+          ],
+          "drop": [
+            "file",
+            "directory"
+          ]
         }
       ]
     },
@@ -2713,6 +3459,222 @@
             },
             "additionalProperties": false
           }
+        }
+      ]
+    },
+    {
+      "name": "com.superlogical.viewer",
+      "title": "Viewer",
+      "description": "Shows a file on the machine where the block is running.",
+      "api": {
+        "methods": {
+          "drop": {
+            "description": "Tells the block that items were dropped on the cell at. Leave at out for a drop with no position, such as a paste. The output is empty when the block needs nothing more. An error with the code refused means the block declined the items, and its message says why. Call it only on a block whose flavor lists drop.",
+            "input_schema": {
+              "type": "object",
+              "properties": {
+                "at": {
+                  "type": [
+                    "null",
+                    "object"
+                  ],
+                  "properties": {
+                    "x": {
+                      "type": "integer",
+                      "description": "The column, counting from 0 at the block's left edge."
+                    },
+                    "y": {
+                      "type": "integer",
+                      "description": "The row, counting from 0 at the block's top edge."
+                    }
+                  },
+                  "description": "The cell the items were dropped on, counted as in a mouse event. Left out when the drop has no position, as for a paste or a picked attachment. A drop with no position is not a drop on the top left cell.",
+                  "required": [
+                    "x",
+                    "y"
+                  ],
+                  "additionalProperties": false
+                },
+                "items": {
+                  "type": [
+                    "null",
+                    "array"
+                  ],
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "description": "What the item is: file, directory or data. Treat any other value as data."
+                      },
+                      "name": {
+                        "type": "string",
+                        "description": "A single file name, such as report.pdf, never a path. Left out for data with no name."
+                      },
+                      "mime": {
+                        "type": "string",
+                        "description": "The media type without parameters, such as application/pdf. For a file it is usually guessed from the name. Left out when it is not known."
+                      },
+                      "size": {
+                        "type": [
+                          "null",
+                          "integer"
+                        ],
+                        "description": "The size in bytes. Left out when it is not known, as for a folder. An empty file has a size of 0."
+                      },
+                      "path": {
+                        "type": "string",
+                        "description": "The absolute path of the item on the machine that holds it: the source block's machine, or the client's own for an item from the client. Send it to a target only when the target block has the same host_id as that machine. Even then it is only a hint."
+                      },
+                      "data": {
+                        "type": "string",
+                        "description": "Small content such as text, base64 encoded. At most 64 KiB in total for all the items of one drag.",
+                        "contentEncoding": "base64"
+                      },
+                      "ref": {
+                        "type": "string",
+                        "description": "A data ref on the source block that serves the item's content. Never forward it to the target."
+                      }
+                    },
+                    "required": [
+                      "kind"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "description": "The dropped items, from a source block's drag output or from the client's own machine. Include path only when the target block has the same host_id as the machine that holds the item. Never include ref."
+                }
+              },
+              "additionalProperties": false
+            },
+            "output_schema": {
+              "type": "object",
+              "properties": {
+                "send": {
+                  "type": [
+                    "null",
+                    "array"
+                  ],
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "item": {
+                        "type": "integer",
+                        "description": "The index of the item in the drop input's items."
+                      },
+                      "ref": {
+                        "type": "string",
+                        "description": "The data ref on the target block to send the item's content to."
+                      }
+                    },
+                    "required": [
+                      "item",
+                      "ref"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "description": "The items whose content the target wants, each with the data ref to send it to. Left out when the target needs nothing more."
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "open": {
+            "description": "Shows items in the block, starting with the one at index. The output is empty if the block accepts them. It sets declined if another block should be tried instead. An error with the code refused means the block can't show them, and its message says why. Call it only on a block whose flavor lists open.",
+            "input_schema": {
+              "type": "object",
+              "properties": {
+                "items": {
+                  "type": [
+                    "null",
+                    "array"
+                  ],
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "description": "What the item is: file or directory. Decline an item of any other kind."
+                      },
+                      "name": {
+                        "type": "string",
+                        "description": "The item's file name, such as report.csv, never a path."
+                      },
+                      "mime": {
+                        "type": "string",
+                        "description": "The media type without parameters, such as text/csv, or inode/directory for a directory. The server determines it only for the item at index, from the name and content, and uses it to choose the block. Use it to choose a parser, and do not inspect the file to work out a different type. Left out when it is not known, as for every other item."
+                      },
+                      "path": {
+                        "type": "string",
+                        "description": "The item's absolute path on the machine where the block runs. Every file and directory has one. Only the item at index is known to exist. Expect any other item to be gone, changed or unreadable."
+                      },
+                      "size": {
+                        "type": [
+                          "null",
+                          "integer"
+                        ],
+                        "description": "The size in bytes. The file may have changed since the server read it. Left out when it is not known, as for a directory. An empty file has a size of 0."
+                      }
+                    },
+                    "required": [
+                      "kind"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "description": "The items to show, in order. Send at least one. Send only one if the flavor's claim does not set many."
+                },
+                "index": {
+                  "type": "integer",
+                  "description": "The position in items of the item to show first, counting from 0."
+                }
+              },
+              "additionalProperties": false
+            },
+            "output_schema": {
+              "type": "object",
+              "properties": {
+                "declined": {
+                  "type": "boolean",
+                  "description": "True if the block declined the items and another block should be tried. This is not an error. Left out when the block accepted them."
+                }
+              },
+              "additionalProperties": false
+            }
+          }
+        }
+      },
+      "flavors": [
+        {
+          "name": "file",
+          "flavor": "com.superlogical.viewer.file",
+          "title": "Viewer",
+          "description": "Shows one file from the machine where the block is running, as text, as hex, or as a card with its type, size, time and mode. For a folder, or a zip, tar or tar.gz archive, it lists what is inside and can show each file. It never changes the file. Drop another file on it to show that one instead.",
+          "options_schema": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string",
+                "description": "The file or folder to show: an absolute path, or one starting with ~ for the home directory. On Windows, /C:/x means C:\\x. If the file does not exist or cannot be read, the block shows the reason. If path is left out, the block stays empty until its open method is called or a file is dropped on it."
+              }
+            },
+            "additionalProperties": false
+          },
+          "ui": [
+            "terminal"
+          ],
+          "drop": [
+            "file",
+            "directory",
+            "text/plain"
+          ],
+          "open": [
+            {
+              "types": [
+                "*/*"
+              ],
+              "rank": "fallback",
+              "many": true
+            }
+          ]
         }
       ]
     }

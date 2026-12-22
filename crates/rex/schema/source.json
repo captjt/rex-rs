@@ -1,5 +1,5 @@
 {
-  "api_revision": 31,
-  "rex_version": "1.0.1",
-  "commit": "fd6318a2a8b1aeb29f554dc25d55aaaa8febbdb0"
+  "api_revision": 64,
+  "rex_version": "1.1.0-preview.2",
+  "commit": "be7e4dfeaaa349aba882553a7f6ea50d7ee983e2"
 }

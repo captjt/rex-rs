@@ -89,6 +89,7 @@ async fn new_tunnel<O: FlavorOptions>(client: &Client, session_id: &str, options
             flavor: O::FLAVOR.to_owned(),
             options: serde_json::to_value(&options).unwrap_or_default(),
             label: Some(label.to_owned()),
+            host: None,
             idempotency_key: None,
         })
         .await?;

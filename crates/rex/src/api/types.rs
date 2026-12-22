@@ -62,6 +62,20 @@ pub struct BlockApiMethodAction {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub repeats: Option<bool>,
 }
+/// A shape used by `block_creator.list`, `event:block_availability_changed`, `server.status`, `session.attach`, `session.bootstrap`, `session.describe_block`, `session.list_blocks`, `session.view`.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, Default)]
+pub struct Availability {
+    /// What the block is doing: 'starting' (calls wait for it to start) or 'unavailable' (calls fail with block_unavailable). Treat a value you don't know as 'unavailable'.
+    pub state: String,
+    /// A short stable word that says why, such as plugin_crashed. More reasons may come later. Show a reason you don't know as it is, or show message.
+    pub reason: String,
+    /// The reason as a short sentence for people, such as 'the plugin crashed'. Show it as it is. It may be left out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
+    /// When the server will next try to bring the block back by itself, as an RFC 3339 timestamp. Left out when no time is set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub retry_at: Option<String>,
+}
 /// A shape used by `client.inspect`, `client.list`.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, Default)]
 pub struct Client {
@@ -205,7 +219,7 @@ pub struct Diagnostic {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mode: Option<String>,
 }
-/// A shape used by `client.reply`, `event:client_performed`.
+/// A shape used by `block_event:com.superlogical.audio.status_changed`, `client.reply`, `com.superlogical.audio.status`, `event:client_performed`.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, Default)]
 pub struct ReplyError {
     /// The kind of failure, as an error code such as not_found, refused, or internal.
@@ -330,18 +344,38 @@ pub struct ServerStatus {
     pub api_min_revision: Option<u64>,
     /// The configuration file the server loaded most recently. Always present, even when there is no file.
     pub config: crate::api::types::ServerConfig,
-    /// Each endpoint the server accepts connections on, primary first. Servers older than API revision 12 leave it out. Doesn't include built-in Tailscale, which the tailscale member describes.
+    /// Each endpoint the server accepts connections on, primary first. Servers older than API revision 12 leave it out. Doesn't include built-in Tailscale, which the tailscale member describes. From API revision 57, the list can shrink while the server runs, when the device policy turns off an extra listener.
     #[serde(
         default,
         deserialize_with = "crate::wire::null_as_default",
         skip_serializing_if = "Vec::is_empty"
     )]
     pub listeners: Vec<crate::api::types::Listener>,
+    /// The device policy of the server's machine: who manages it, which remote features it turns off and why, and whether the server must restart to apply it. Left out when there is no policy. A server that leaves it out for that reason lists the device_policy feature in its welcome.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub device_policy: Option<crate::api::types::DevicePolicy>,
+    /// Each block plugin the server runs, in the order the configuration file declares them, then each removed plugin that still has blocks. Left out when there are none.
+    #[serde(
+        default,
+        deserialize_with = "crate::wire::null_as_default",
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    pub plugins: Vec<crate::api::types::Plugin>,
+    /// Identifies this version of plugins. It starts at zero when the server starts and goes up each time plugins changes. If a plugins_changed event carries a higher number, call server.status again. Left out when it is zero.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plugins_generation: Option<u64>,
+    /// Each network plugin the server was started with, such as rex-net-foo for --extra-listen foo://studio. Only callers on the server's Unix socket or named pipe receive auth_url. Left out when there are none.
+    #[serde(
+        default,
+        deserialize_with = "crate::wire::null_as_default",
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    pub network_plugins: Vec<crate::api::types::NetworkPlugin>,
 }
 /// A shape used by `server.status`, `server.tailscale.disable`, `server.tailscale.enable`, `server.tailscale.login`, `server.tailscale.logout`, `server.tailscale.rename`, `session.bootstrap`.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, Default)]
 pub struct Tailscale {
-    /// Why built-in Tailscale turned off after its HTTPS listener failed. The next enable clears it.
+    /// A message for a person. While disabled: why Tailscale is off when nobody turned it off, such as a security tool that blocked it. The next enable clears it. While starting: what the start is waiting for, such as someone to approve the program that runs Tailscale. It clears by itself.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
     /// 'disabled' (off), 'starting', 'needs_login' (see auth_url), 'needs_machine_approval' (a tailnet admin must approve the device), or 'running' (on the tailnet). Treat a value you don't know as 'starting'.
@@ -373,6 +407,9 @@ pub struct Tailscale {
     /// The control server the device uses, such as a Headscale server. Left out for Tailscale's own, while built-in Tailscale is off, and by older servers.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub control_url: Option<String>,
+    /// True if commands and apps on the server's machine may connect to tailnet devices through the device. Left out when that's off, while built-in Tailscale is off, and by older servers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub outbound: Option<bool>,
 }
 /// The Tailscale account that signed the device in. Left out until Tailscale reports it.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, Default)]
@@ -398,7 +435,7 @@ pub struct Https {
 pub struct ServerConfig {
     /// How many times the server has loaded its configuration file since it started, counting from 1. It goes up on every load, even one that fails.
     pub generation: u64,
-    /// The SHA-256 of the configuration file and the modules it requires while it loads, in lowercase hexadecimal. Empty if there's no file or it couldn't be read.
+    /// Identifies the keymap the configuration produced in this load, as a SHA-256 in lowercase hexadecimal. A load that produces the same keymap has the same hash. Empty if there's no file.
     pub hash: String,
 }
 /// A shape used by `server.status`, `session.bootstrap`.
@@ -421,6 +458,215 @@ pub struct Listener {
     /// True for the server's primary endpoint, where commands such as rex server status and rex server stop look for the server. Left out for the other listeners.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub primary: Option<bool>,
+}
+/// The device policy of the server's machine: who manages it, which remote features it turns off and why, and whether the server must restart to apply it. Left out when there is no policy. A server that leaves it out for that reason lists the device_policy feature in its welcome.
+///
+/// Used by `server.status`, `session.bootstrap`.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, Default)]
+pub struct DevicePolicy {
+    /// True if the machine has a device policy. False only when the policy was removed after the server started and disabled still lists what it turned off then.
+    pub managed: bool,
+    /// The organization that manages the machine, such as Example Corp. For display only. Left out when the policy doesn't name one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub managed_by: Option<String>,
+    /// The oldest Rex version that may use remote features. An older Rex has all of them turned off. Left out when the policy sets none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub minimum_version: Option<String>,
+    /// True if a policy exists that the server can't trust, such as one that other users can write or that isn't valid. Every remote feature is then off. Left out when false.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub untrusted: Option<bool>,
+    /// Whether the policy allows remote access at all. When it doesn't, tailscale, anonymous, pairing, and network_plugins are off too.
+    pub remote_access: crate::api::types::PolicyRule,
+    /// Whether the policy allows built-in Tailscale and tailnet listeners.
+    pub tailscale: crate::api::types::PolicyRule,
+    /// Whether the policy allows listeners that let in anyone who can connect, such as TCP listeners started with --allow-anonymous.
+    pub anonymous: crate::api::types::PolicyRule,
+    /// Whether the policy allows pairing devices with the server.
+    pub pairing: crate::api::types::PolicyRule,
+    /// Whether the policy allows network plugins, such as rex-net-foo for foo:// listeners. Servers older than API revision 57 leave it out. Treat a rule with allowed false and no cause as unknown, not off.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub network_plugins: Option<crate::api::types::PolicyRule>,
+    /// Which browser origin patterns the server may allow.
+    pub websocket_origins: crate::api::types::WebsocketOrigins,
+    /// Each place the server looked for a policy, in the order it read them.
+    #[serde(
+        default,
+        deserialize_with = "crate::wire::null_as_default",
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    pub stores: Vec<crate::api::types::Store>,
+    /// Problems that don't change what the policy allows, such as a key this version of Rex doesn't know. Show them as they are. Left out when there are none.
+    #[serde(
+        default,
+        deserialize_with = "crate::wire::null_as_default",
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    pub warnings: Vec<String>,
+    /// What the server was asked to serve when it started but didn't, because of the policy, such as a listener or an origin pattern. It doesn't change while the server runs, and what the server turns off later isn't added. Left out when there is nothing.
+    #[serde(
+        default,
+        deserialize_with = "crate::wire::null_as_default",
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    pub disabled: Vec<crate::api::types::DisabledItem>,
+    /// What the server still serves that the policy now turns off, such as a listener or an origin pattern. The server turns these off by itself within about a minute of a policy change, so the only item that stays is the primary listener when the policy is untrusted or needs a newer Rex. A server older than API revision 57 turns them off only when it restarts. Left out when there is nothing.
+    #[serde(
+        default,
+        deserialize_with = "crate::wire::null_as_default",
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    pub restart_required: Vec<crate::api::types::DisabledItem>,
+}
+/// A shape used by `server.status`, `session.bootstrap`.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, Default)]
+pub struct PolicyRule {
+    /// True if the user may turn the feature on.
+    pub allowed: bool,
+    /// Why the feature is off: 'key' (a policy key turns it off), 'untrusted' (a policy can't be trusted), or 'minimum_version' (this Rex is older than the policy allows). Left out when allowed. Show a value you don't know as it is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cause: Option<String>,
+    /// The policy key that turned the feature off, such as allow_pairing or allow_remote_access. Present when cause is 'key'.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key: Option<String>,
+    /// Where the policy that turned the feature off is stored, such as a file path. Sent only to callers on the server's Unix socket or named pipe.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub store: Option<String>,
+    /// A sentence that says why the feature is off, to show to a person. Left out when allowed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+}
+/// Which browser origin patterns the server may allow.
+///
+/// Used by `server.status`, `session.bootstrap`.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, Default)]
+pub struct WebsocketOrigins {
+    /// True if the policy allows every browser origin pattern.
+    pub any: bool,
+    /// The only origin patterns the server may allow. Present, possibly empty, when any is false. An empty list allows none.
+    #[serde(
+        default,
+        deserialize_with = "crate::wire::null_as_default",
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    pub patterns: Vec<String>,
+    /// Why origins are limited, as in a rule. Left out when any is true.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cause: Option<String>,
+    /// Where the policy that limits origins is stored. Sent only to callers on the server's Unix socket or named pipe.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub store: Option<String>,
+    /// A sentence that says why origins are limited. Left out when any is true.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+}
+/// A shape used by `server.status`, `session.bootstrap`.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, Default)]
+pub struct Store {
+    /// The kind of store: 'file', 'profile' (a macOS configuration profile), or 'registry' (the Windows registry). Show a value you don't know as it is.
+    pub kind: String,
+    /// Where the store is, such as a file path. Sent only to callers on the server's Unix socket or named pipe.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub location: Option<String>,
+    /// What the store holds: 'absent' (no policy), 'valid', or 'untrusted'. Treat a value you don't know as 'untrusted'.
+    pub state: String,
+    /// Whom a configuration profile applies to: 'system' (the whole Mac) or 'user' (the account the server runs as). Left out when the store has no scope or the server can't tell.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scope: Option<String>,
+    /// What is wrong with an untrusted store and how to fix it. Sent only to callers on the server's Unix socket or named pipe.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+/// A shape used by `server.status`, `session.bootstrap`.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, Default)]
+pub struct DisabledItem {
+    /// The policy key that governs the item, such as allow_anonymous or websocket_origins.
+    pub setting: String,
+    /// What the item is, such as an endpoint, a flag like --tailscale, or an origin pattern.
+    pub name: String,
+    /// Where the request for the item came from, such as --extra-listen or --websocket-origin-pattern.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
+    /// Why the item is off, as in a rule.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cause: Option<String>,
+    /// The policy key that turned the item off. Present when cause is 'key'.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key: Option<String>,
+    /// Where the policy that turned the item off is stored. Sent only to callers on the server's Unix socket or named pipe.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub store: Option<String>,
+    /// A sentence that says why the item is off, to show to a person.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+}
+/// A shape used by `server.status`, `session.bootstrap`.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, Default)]
+pub struct Plugin {
+    /// The plugin's name, as rex.plugin declares it in the configuration file.
+    pub name: String,
+    /// Why the plugin can't run blocks right now, in the same words as its creators' and blocks' availability, such as plugin_crashed with the time of the next start. Left out while the plugin runs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub availability: Option<crate::api::types::Availability>,
+    /// The process ID of the plugin's program. Left out while no process runs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pid: Option<i64>,
+    /// The version the plugin reported when it last started. The text comes from the plugin. One line of at most 256 bytes. Left out until the plugin has started once.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
+    /// How many times the server started the plugin again after its first start, for any reason. Left out when zero.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub restarts: Option<i64>,
+    /// The most recent problem with the plugin, such as a crash. Kept after the plugin runs again. Left out if nothing has gone wrong.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_error: Option<crate::api::types::LastError>,
+    /// The names of the plugin's block creators that sessions can use, sorted. Left out when there are none.
+    #[serde(
+        default,
+        deserialize_with = "crate::wire::null_as_default",
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    pub creators: Vec<String>,
+    /// True if the plugin's program changed on disk since the plugin started. The new version runs after the next restart. Left out when false.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub update_pending: Option<bool>,
+}
+/// The most recent problem with the plugin, such as a crash. Kept after the plugin runs again. Left out if nothing has gone wrong.
+///
+/// Used by `server.status`, `session.bootstrap`.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, Default)]
+pub struct LastError {
+    /// The problem, in a sentence the server writes, such as 'the plugin crashed (exit status 1)'. Never contains text from the plugin.
+    pub message: String,
+    /// The plugin's own explanation, such as why it rejected its settings. The text comes from the plugin. One line of at most 256 bytes. Left out when the plugin gave none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plugin_message: Option<String>,
+    /// When the problem happened, as an RFC 3339 timestamp.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub at: Option<String>,
+}
+/// A shape used by `server.status`, `session.bootstrap`.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, Default)]
+pub struct NetworkPlugin {
+    /// The network's name, which is also the scheme of its addresses, such as foo for foo://studio.
+    pub network: String,
+    /// The plugin's addresses as the user typed them, such as foo://studio.
+    #[serde(
+        default,
+        deserialize_with = "crate::wire::null_as_default",
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    pub addresses: Vec<String>,
+    /// 'starting', 'needs_login' (a person must sign in), 'needs_approval' (an administrator of the network must approve this machine), 'running', 'failed' (see error), or 'disabled' (the device policy turned it off, see error). Treat a value you don't know as 'starting'.
+    pub state: String,
+    /// Where callers on the network reach this machine, such as its name on the network. Present while running, if the plugin reported it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub address: Option<String>,
+    /// The link to open to sign in, while state is needs_login. Sent only to callers on the server's Unix socket or named pipe. The network_plugins_changed event never includes it, so call server.status for it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auth_url: Option<String>,
+    /// A message for a person. While failed or disabled, why the plugin can't run. In other states, a problem that doesn't stop the plugin, such as a rejected sign-in or an address on the network that the server can't listen on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
 }
 /// A shape used by `session.attach`, `session.bootstrap`, `session.view`.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, Default)]
@@ -519,7 +765,7 @@ pub struct Split {
 }
 crate::wire::string_enum! {
     #[doc =
-    " A shape used by `session.attach`, `session.bootstrap`, `session.move_block`, `session.new_split`, `session.resize_pane`, `session.view`."]
+    " A shape used by `session.attach`, `session.bootstrap`, `session.move_block`, `session.new_split`, `session.open_items`, `session.resize_pane`, `session.view`."]
     pub enum Direction { Horizontal => "horizontal", Vertical => "vertical", }
 }
 /// A shape used by `session.attach`, `session.bootstrap`, `session.view`.
@@ -540,9 +786,32 @@ pub struct Block {
     /// Identifies the machine and account the block runs as. If it equals your local server's host_id, the block sees the same files you do. Otherwise treat the block as remote.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub host_id: Option<String>,
+    /// The host the block runs on, as the ID of a record from hosts.list, such as host:<uuid>. It is the host the block was created with. Left out when the block runs on this server.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub host: Option<String>,
     /// The client that owns the block. Left out when the block has no owner.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub owner: Option<String>,
+    /// Why the block can't take calls or input right now, with a reason and a retry time. Left out when the block is available. Show the block in its place either way.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub availability: Option<crate::api::types::Availability>,
+    /// The kinds of user interface the block presents, in the order it prefers them. 'terminal' means the block serves the terminal data stream and the methods and events a terminal renderer uses, so draw it as a terminal. More kinds may come later: skip a kind you don't know and use the first one you do. Left out when the block presents none. A server that predates this member never sends it. With such a server, decide by creator_name as before. A block may list different kinds after block_availability_changed says it is available again, so read it again then.
+    #[serde(
+        default,
+        deserialize_with = "crate::wire::null_as_default",
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    pub ui: Vec<String>,
+    /// True if items can be dragged out of the block. Call its drag method at the cell where a drag starts. Left out when they can't, and by older servers. Read it again after block_availability_changed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub drag: Option<bool>,
+    /// What the block accepts when items are dropped on it with its drop method. An entry without a slash is a kind of item, such as file or directory. An entry with a slash is a media type, such as text/plain. Skip entries you don't recognize. Left out when the block accepts no drops, and by older servers. Read it again after block_availability_changed.
+    #[serde(
+        default,
+        deserialize_with = "crate::wire::null_as_default",
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    pub drop: Vec<String>,
 }
 /// A shape used by `event:session_created`, `session.attach_all`, `session.bootstrap`, `session.list`.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, Default)]
@@ -611,6 +880,9 @@ pub struct Target {
     /// The window's ID, or the ID of the window that holds the block. Left out for sessions, clients, and detached blocks.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub window_id: Option<String>,
+    /// The layer that holds the block, as session.view and session.set_layer_state name it. Left out for everything but blocks, and for detached blocks.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub layer_id: Option<String>,
     /// The block's ID. Set only for blocks.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub block_id: Option<String>,
@@ -625,6 +897,56 @@ pub struct Target {
     /// Where it is, for showing to a person, such as 'window 2' or 'detached'. For a client, the program, such as 'Rex.app 1.6.0'. May be empty. Don't parse it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub r#where: Option<String>,
+}
+/// The block's owner: whose audio a microphone plays, or who hears a speaker. Left out when the block has no owner.
+///
+/// Used by `block_event:com.superlogical.audio.status_changed`, `com.superlogical.audio.status`.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, Default)]
+pub struct AudioSource {
+    /// The client that owns the block.
+    pub client_id: String,
+    /// Whether the owner's stream is open.
+    pub streaming: bool,
+}
+/// A shape used by `com.superlogical.fs.drag`, `com.superlogical.fs.drop`, `com.superlogical.terminal.drop`, `com.superlogical.viewer.drop`.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, Default)]
+pub struct Cell {
+    /// The column, counting from 0 at the block's left edge.
+    pub x: i64,
+    /// The row, counting from 0 at the block's top edge.
+    pub y: i64,
+}
+/// A shape used by `com.superlogical.fs.drag`, `com.superlogical.fs.drop`, `com.superlogical.terminal.drop`, `com.superlogical.viewer.drop`.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, Default)]
+pub struct DropItem {
+    /// What the item is: file, directory or data. Treat any other value as data.
+    pub kind: String,
+    /// A single file name, such as report.pdf, never a path. Left out for data with no name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// The media type without parameters, such as application/pdf. For a file it is usually guessed from the name. Left out when it is not known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mime: Option<String>,
+    /// The size in bytes. Left out when it is not known, as for a folder. An empty file has a size of 0.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size: Option<i64>,
+    /// The absolute path of the item on the machine that holds it: the source block's machine, or the client's own for an item from the client. Send it to a target only when the target block has the same host_id as that machine. Even then it is only a hint.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+    /// Small content such as text, base64 encoded. At most 64 KiB in total for all the items of one drag.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub data: Option<String>,
+    /// A data ref on the source block that serves the item's content. Never forward it to the target.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub r#ref: Option<String>,
+}
+/// A shape used by `com.superlogical.fs.drop`, `com.superlogical.terminal.drop`, `com.superlogical.viewer.drop`.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, Default)]
+pub struct SendItem {
+    /// The index of the item in the drop input's items.
+    pub item: i64,
+    /// The data ref on the target block to send the item's content to.
+    pub r#ref: String,
 }
 /// A shape used by `com.superlogical.onboarding.set_step`, `com.superlogical.onboarding.state`.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, Default)]

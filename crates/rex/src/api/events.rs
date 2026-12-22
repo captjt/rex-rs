@@ -9,6 +9,12 @@
     clippy::large_enum_variant
 )]
 //! Server and session events, sent on the control connection.
+/// Sent when the list that block_creator.list returns changes, such as when a block plugin is added or crashes. Every client receives it, including clients attached to no session. If your copy of the list has a lower generation, call block_creator.list again.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, Default)]
+pub struct BlockCreatorsChanged {
+    /// The number that block_creator.list now reports in generation. If your copy of the list has this number or a higher one, you already have it.
+    pub generation: i64,
+}
 /// Sent to ask the client to call a method on another server, for an action this connection started with client.action. Make the call, then answer with client.reply and the same call_id, even if the call fails.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, Default)]
 pub struct ClientCallRequested {
@@ -139,8 +145,25 @@ pub struct HostsChanged {
 pub struct KeymapChanged {
     /// How many times the server has loaded its configuration file since it started, counting this load. The next client.keymap result reports the same number in config.generation, unless the server loads the file again first.
     pub generation: i64,
-    /// The hash of the configuration file just loaded, as client.keymap reports it in config.hash. If your last client.keymap result from this server has the same hash, your keymap is unchanged.
+    /// Identifies the keymap the configuration just produced, as client.keymap reports it in config.hash. If your last client.keymap result from this server has the same hash, your keymap is unchanged.
     pub hash: String,
+}
+/// Sent when the network plugins that server.status lists change, such as when one needs a sign-in, gets a new sign-in link, or starts running. It carries the complete new list without auth_url. A client on the server's machine calls server.status for the link. Only connections that called session.attach_all or session.bootstrap receive it.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, Default)]
+pub struct NetworkPluginsChanged {
+    /// Every network plugin as server.status now lists it, without auth_url. Call server.status for the link.
+    #[serde(
+        default,
+        deserialize_with = "crate::wire::null_as_default",
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    pub network_plugins: Vec<crate::api::events::network_plugins_changed::NetworkPlugin>,
+}
+/// Sent when the block plugins that server.status reports change, such as when one crashes, restarts, or is added. Every client receives it, including clients that are not attached to a session. If your copy of the plugins has a lower generation, call server.status again.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, Default)]
+pub struct PluginsChanged {
+    /// The number that server.status now reports in plugins_generation. If your copy of the plugins has this number or a higher one, you already have it.
+    pub generation: i64,
 }
 /// Sent when a session is created. Connections that called session.attach_all or session.bootstrap receive it.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, Default)]
@@ -166,7 +189,7 @@ pub struct SessionMoved {
 /// Sent when the server's Tailscale status changes, with the complete new status. Only connections that called session.attach_all or session.bootstrap receive it.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, Default)]
 pub struct TailscaleStatusChanged {
-    /// Why built-in Tailscale turned off after its HTTPS listener failed. The next enable clears it.
+    /// A message for a person. While disabled: why Tailscale is off when nobody turned it off, such as a security tool that blocked it. The next enable clears it. While starting: what the start is waiting for, such as someone to approve the program that runs Tailscale. It clears by itself.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
     /// 'disabled' (off), 'starting', 'needs_login' (see auth_url), 'needs_machine_approval' (a tailnet admin must approve the device), or 'running' (on the tailnet). Treat a value you don't know as 'starting'.
@@ -198,6 +221,9 @@ pub struct TailscaleStatusChanged {
     /// The control server the device uses, such as a Headscale server. Left out for Tailscale's own, while built-in Tailscale is off, and by older servers.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub control_url: Option<String>,
+    /// True if commands and apps on the server's machine may connect to tailnet devices through the device. Left out when that's off, while built-in Tailscale is off, and by older servers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub outbound: Option<bool>,
 }
 /// Sent when the session's active window changes. The window_id field names the new active window, and is left out when the session has no windows. This is a session event.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, Default)]
@@ -206,17 +232,70 @@ pub struct ActiveWindowChanged {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub window_id: Option<String>,
 }
+/// Sent when a block becomes unavailable, when its state, reason, or retry time changes, and when it is available again. availability is what session.view now reports for the block, and is left out once it is available. Only a plugin block, or a block the server keeps because nothing offers its flavor, sends it. This is a session event.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, Default)]
+pub struct BlockAvailabilityChanged {
+    /// The block whose availability changed.
+    pub block_id: String,
+    /// The block's availability now, as session.view reports it. Left out when the block is available again.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub availability: Option<crate::api::types::Availability>,
+}
 /// Sent when a block closes and leaves the session, including when the session is destroyed. API calls that name the block fail from then on, though the block may still be shutting down. This is a session event.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, Default)]
 pub struct BlockClosed {
     /// The block that closed.
     pub block_id: String,
+    /// The creator that made the block, such as com.superlogical.terminal.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub creator_name: Option<String>,
+    /// The flavor the block was made from, such as com.superlogical.terminal.shell. Left out when the block has none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub flavor: Option<String>,
+    /// The label the block had when it closed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+    /// The host the block ran on, as the ID of a record from hosts.list, such as host:<uuid>. Left out when the block ran on this server. The record may no longer be in hosts.list.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub host: Option<String>,
+    /// Why the block closed: 'request' (a client closed the block, its layer, or its window), 'exit' (the block closed itself, as a terminal does when its program exits), or 'session' (the session was destroyed or the server stopped). Treat a value you don't know as 'request'.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
 }
 /// Sent when a block joins the session. API calls can name the block from then on, though it may not be placed in a window yet. This is a session event.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, Default)]
 pub struct BlockCreated {
     /// The new block's ID.
     pub block_id: String,
+    /// The creator that made the block, such as com.superlogical.terminal.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub creator_name: Option<String>,
+    /// The flavor the block was made from, such as com.superlogical.terminal.shell. Left out when the block has none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub flavor: Option<String>,
+    /// The block's label when it was created.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+    /// The host the block runs on, as the ID of a record from hosts.list, such as host:<uuid>. Left out when the block runs on this server.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub host: Option<String>,
+    /// The kinds of user interface the block presents, in the order it prefers them. 'terminal' means the block serves the terminal data stream and the methods and events a terminal renderer uses, so draw it as a terminal. More kinds may come later: skip a kind you don't know and use the first one you do. Left out when the block presents none. A server that predates this member never sends it. With such a server, decide by creator_name as before. This is the list when the block was created, as session.view would show it then.
+    #[serde(
+        default,
+        deserialize_with = "crate::wire::null_as_default",
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    pub ui: Vec<String>,
+    /// True if items can be dragged out of the block, as in session.view when the block was created.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub drag: Option<bool>,
+    /// What the block accepts when items are dropped on it, as in session.view when the block was created.
+    #[serde(
+        default,
+        deserialize_with = "crate::wire::null_as_default",
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    pub drop: Vec<String>,
 }
 /// Sent when a block sends one of the events that its creator lists in block_creator.list, such as a terminal's bell. Only connections attached to the session, or that set event_scope to all, receive it. This is a session event.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, Default)]
@@ -278,7 +357,7 @@ pub struct ClientDisconnected {
     /// Who the client was, the same as in its client_connected event.
     pub principal: crate::api::types::Principal,
 }
-/// Sent when the creators available in the session change, such as when one is added. Call block_creator.list for the new list. This is a session event.
+/// Sent when a creator is added to the session, replaced, or removed, once for each creator. It isn't sent when a creator becomes unavailable. To keep a copy of the list that block_creator.list returns, follow block_creators_changed instead. This is a session event.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, Default)]
 pub struct CreatorChanged {}
 /// Sent when the session's label changes. The label field holds the new label in full. This is a session event.
@@ -319,6 +398,8 @@ pub struct WindowLabelChanged {
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub enum ServerEvent {
+    /// Sent when the list that block_creator.list returns changes, such as when a block plugin is added or crashes. Every client receives it, including clients attached to no session. If your copy of the list has a lower generation, call block_creator.list again.
+    BlockCreatorsChanged(BlockCreatorsChanged),
     /// Sent to ask the client to call a method on another server, for an action this connection started with client.action. Make the call, then answer with client.reply and the same call_id, even if the call fails.
     ClientCallRequested(ClientCallRequested),
     /// Sent when a client changes its label or its actions, or reconnects and describes itself differently. Only connections that set event_scope to all in session.attach_all or session.bootstrap receive it.
@@ -343,6 +424,10 @@ pub enum ServerEvent {
     HostsChanged(HostsChanged),
     /// Sent to every client after server.config_reload reads the configuration file again, which may change any client's keymap. Call client.keymap again, unless your last result from this server has the same hash.
     KeymapChanged(KeymapChanged),
+    /// Sent when the network plugins that server.status lists change, such as when one needs a sign-in, gets a new sign-in link, or starts running. It carries the complete new list without auth_url. A client on the server's machine calls server.status for the link. Only connections that called session.attach_all or session.bootstrap receive it.
+    NetworkPluginsChanged(NetworkPluginsChanged),
+    /// Sent when the block plugins that server.status reports change, such as when one crashes, restarts, or is added. Every client receives it, including clients that are not attached to a session. If your copy of the plugins has a lower generation, call server.status again.
+    PluginsChanged(PluginsChanged),
     /// Sent when a session is created. Connections that called session.attach_all or session.bootstrap receive it.
     SessionCreated(SessionCreated),
     /// Sent when a session is destroyed. It is the last event about that session, except that a client_script_events_dropped event for it can still follow. It reaches connections attached to the session as well as those that called session.attach_all or session.bootstrap.
@@ -360,6 +445,14 @@ impl ServerEvent {
     /// Decodes an event from its name and payload. Never fails: anything that doesn't decode is kept as [`Self::Other`].
     pub fn from_parts(name: &str, payload: serde_json::Value) -> Self {
         match name {
+            "block_creators_changed" => {
+                crate::wire::decode_event(
+                    name,
+                    payload,
+                    Self::BlockCreatorsChanged,
+                    Self::Other,
+                )
+            }
             "client_call_requested" => {
                 crate::wire::decode_event(
                     name,
@@ -436,6 +529,22 @@ impl ServerEvent {
                     Self::Other,
                 )
             }
+            "network_plugins_changed" => {
+                crate::wire::decode_event(
+                    name,
+                    payload,
+                    Self::NetworkPluginsChanged,
+                    Self::Other,
+                )
+            }
+            "plugins_changed" => {
+                crate::wire::decode_event(
+                    name,
+                    payload,
+                    Self::PluginsChanged,
+                    Self::Other,
+                )
+            }
             "session_created" => {
                 crate::wire::decode_event(
                     name,
@@ -472,6 +581,7 @@ impl ServerEvent {
     /// The event's name on the wire, such as `session_created`.
     pub fn name(&self) -> &str {
         match self {
+            Self::BlockCreatorsChanged(_) => "block_creators_changed",
             Self::ClientCallRequested(_) => "client_call_requested",
             Self::ClientChanged(_) => "client_changed",
             Self::ClientJoined(_) => "client_joined",
@@ -484,6 +594,8 @@ impl ServerEvent {
             Self::EventDropped(_) => "event_dropped",
             Self::HostsChanged(_) => "hosts_changed",
             Self::KeymapChanged(_) => "keymap_changed",
+            Self::NetworkPluginsChanged(_) => "network_plugins_changed",
+            Self::PluginsChanged(_) => "plugins_changed",
             Self::SessionCreated(_) => "session_created",
             Self::SessionDestroyed(_) => "session_destroyed",
             Self::SessionMoved(_) => "session_moved",
@@ -495,6 +607,7 @@ impl ServerEvent {
     /// The event's payload as JSON.
     pub fn payload(&self) -> serde_json::Value {
         match self {
+            Self::BlockCreatorsChanged(p) => serde_json::to_value(p).unwrap_or_default(),
             Self::ClientCallRequested(p) => serde_json::to_value(p).unwrap_or_default(),
             Self::ClientChanged(p) => serde_json::to_value(p).unwrap_or_default(),
             Self::ClientJoined(p) => serde_json::to_value(p).unwrap_or_default(),
@@ -511,6 +624,8 @@ impl ServerEvent {
             Self::EventDropped(p) => serde_json::to_value(p).unwrap_or_default(),
             Self::HostsChanged(p) => serde_json::to_value(p).unwrap_or_default(),
             Self::KeymapChanged(p) => serde_json::to_value(p).unwrap_or_default(),
+            Self::NetworkPluginsChanged(p) => serde_json::to_value(p).unwrap_or_default(),
+            Self::PluginsChanged(p) => serde_json::to_value(p).unwrap_or_default(),
             Self::SessionCreated(p) => serde_json::to_value(p).unwrap_or_default(),
             Self::SessionDestroyed(p) => serde_json::to_value(p).unwrap_or_default(),
             Self::SessionMoved(p) => serde_json::to_value(p).unwrap_or_default(),
@@ -539,6 +654,8 @@ impl<'de> serde::Deserialize<'de> for ServerEvent {
 pub enum SessionEvent {
     /// Sent when the session's active window changes. The window_id field names the new active window, and is left out when the session has no windows. This is a session event.
     ActiveWindowChanged(ActiveWindowChanged),
+    /// Sent when a block becomes unavailable, when its state, reason, or retry time changes, and when it is available again. availability is what session.view now reports for the block, and is left out once it is available. Only a plugin block, or a block the server keeps because nothing offers its flavor, sends it. This is a session event.
+    BlockAvailabilityChanged(BlockAvailabilityChanged),
     /// Sent when a block closes and leaves the session, including when the session is destroyed. API calls that name the block fail from then on, though the block may still be shutting down. This is a session event.
     BlockClosed(BlockClosed),
     /// Sent when a block joins the session. API calls can name the block from then on, though it may not be placed in a window yet. This is a session event.
@@ -553,7 +670,7 @@ pub enum SessionEvent {
     ClientConnectionChanged(ClientConnectionChanged),
     /// Sent when a client detaches from the session: it called session.detach, it left the server, or the session was destroyed. This is a session event.
     ClientDisconnected(ClientDisconnected),
-    /// Sent when the creators available in the session change, such as when one is added. Call block_creator.list for the new list. This is a session event.
+    /// Sent when a creator is added to the session, replaced, or removed, once for each creator. It isn't sent when a creator becomes unavailable. To keep a copy of the list that block_creator.list returns, follow block_creators_changed instead. This is a session event.
     CreatorChanged(CreatorChanged),
     /// Sent when the session's label changes. The label field holds the new label in full. This is a session event.
     SessionLabelChanged(SessionLabelChanged),
@@ -577,6 +694,14 @@ impl SessionEvent {
                     name,
                     payload,
                     Self::ActiveWindowChanged,
+                    Self::Other,
+                )
+            }
+            "block_availability_changed" => {
+                crate::wire::decode_event(
+                    name,
+                    payload,
+                    Self::BlockAvailabilityChanged,
                     Self::Other,
                 )
             }
@@ -671,6 +796,7 @@ impl SessionEvent {
     pub fn name(&self) -> &str {
         match self {
             Self::ActiveWindowChanged(_) => "active_window_changed",
+            Self::BlockAvailabilityChanged(_) => "block_availability_changed",
             Self::BlockClosed(_) => "block_closed",
             Self::BlockCreated(_) => "block_created",
             Self::BlockEvent(_) => "block_event",
@@ -691,6 +817,9 @@ impl SessionEvent {
     pub fn payload(&self) -> serde_json::Value {
         match self {
             Self::ActiveWindowChanged(p) => serde_json::to_value(p).unwrap_or_default(),
+            Self::BlockAvailabilityChanged(p) => {
+                serde_json::to_value(p).unwrap_or_default()
+            }
             Self::BlockClosed(p) => serde_json::to_value(p).unwrap_or_default(),
             Self::BlockCreated(p) => serde_json::to_value(p).unwrap_or_default(),
             Self::BlockEvent(p) => serde_json::to_value(p).unwrap_or_default(),
@@ -838,6 +967,33 @@ pub mod client_prompt_requested {
         /// True when the item starts out chosen. Only with multiple.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub selected: Option<bool>,
+    }
+}
+/// Methods named `events.network_plugins_changed.*`.
+pub mod network_plugins_changed {
+    /// Appears at `event:network_plugins_changed/network_plugins[]`.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, Default)]
+    pub struct NetworkPlugin {
+        /// The network's name, which is also the scheme of its addresses, such as foo for foo://studio.
+        pub network: String,
+        /// The plugin's addresses as the user typed them, such as foo://studio.
+        #[serde(
+            default,
+            deserialize_with = "crate::wire::null_as_default",
+            skip_serializing_if = "Vec::is_empty"
+        )]
+        pub addresses: Vec<String>,
+        /// 'starting', 'needs_login' (a person must sign in), 'needs_approval' (an administrator of the network must approve this machine), 'running', 'failed' (see error), or 'disabled' (the device policy turned it off, see error). Treat a value you don't know as 'starting'.
+        pub state: String,
+        /// Where callers on the network reach this machine, such as its name on the network. Present while running, if the plugin reported it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub address: Option<String>,
+        /// The link to open to sign in, while state is needs_login. Sent only to callers on the server's Unix socket or named pipe. The network_plugins_changed event never includes it, so call server.status for it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub auth_url: Option<String>,
+        /// A message for a person. While failed or disabled, why the plugin can't run. In other states, a problem that doesn't stop the plugin, such as a rejected sign-in or an address on the network that the server can't listen on.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub error: Option<String>,
     }
 }
 /// Methods named `events.tailscale_status_changed.*`.

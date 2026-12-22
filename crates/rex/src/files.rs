@@ -92,6 +92,7 @@ impl Fs {
                 flavor: f::FsOptions::FLAVOR.to_owned(),
                 options: serde_json::to_value(options).unwrap_or_default(),
                 label: Some("rex-rs files".into()),
+                host: None,
                 idempotency_key: None,
             })
             .await?;

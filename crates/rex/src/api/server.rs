@@ -27,6 +27,31 @@
 /// - The server accepts this method only over its local Unix socket, or its named pipe on Windows. Over any other connection, such as TCP or Tailscale, the call fails with status 403.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, Default)]
 pub struct ConfigReload {}
+/// Restart one of the server's block plugins.
+///
+/// Calls `server.plugin_restart`. The result is [`plugin_restart::Output`].
+///
+/// The server accepts it only over its local socket.
+///
+/// # Notes
+///
+/// - `name` is the plugin's name, as `server.status` lists it in `plugins`.
+/// - The call returns once the restart has begun. The plugin's blocks are saved first, stay in their panes during the restart, and come back when the plugin is running again. Every client receives `plugins_changed` as the plugin's state changes.
+/// - It works in any state. A plugin that crashed, gave up, or exited starts at once with its crash count cleared. If a new version of its program is waiting, the new version starts.
+/// - Only a caller on the server's machine can call it. Other callers get status 403.
+/// - Errors: `plugin_not_found` if no plugin has the name, `plugin_disabled` if the configuration file disables it, and `plugins_not_running` while the server is starting or stopping.
+/// - The server accepts this method only over its local Unix socket, or its named pipe on Windows. Over any other connection, such as TCP or Tailscale, the call fails with status 403.
+///
+/// # Example arguments
+///
+/// ```json
+/// {"name": "notes"}
+/// ```
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, Default)]
+pub struct PluginRestart {
+    /// The plugin's name, as server.status lists it in plugins.
+    pub name: String,
+}
 /// Get the server's identity, session count, configuration, and Tailscale and pairing status.
 ///
 /// Calls `server.status`. The result is [`status::Output`].
@@ -91,6 +116,11 @@ impl crate::method::Method for ConfigReload {
     const NAME: &'static str = "server.config_reload";
     const ORDERED: bool = false;
     type Output = config_reload::Output;
+}
+impl crate::method::Method for PluginRestart {
+    const NAME: &'static str = "server.plugin_restart";
+    const ORDERED: bool = false;
+    type Output = plugin_restart::Output;
 }
 impl crate::method::Method for Status {
     const NAME: &'static str = "server.status";
@@ -557,6 +587,17 @@ pub mod pairing {
         }
     }
 }
+/// Types for [`super::PluginRestart`] (`server.plugin_restart`).
+pub mod plugin_restart {
+    /// The result.
+    ///
+    /// # Example
+    ///
+    /// ```json
+    /// {}
+    /// ```
+    pub type Output = crate::wire::Empty;
+}
 /// Types for [`super::Status`] (`server.status`).
 pub mod status {
     /// The result.
@@ -686,6 +727,9 @@ pub mod tailscale {
         /// The control server to sign in with if this call starts the device, such as https://headscale.example.com. If left out, the server uses its configured control server, or Tailscale's own.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub control_url: Option<String>,
+        /// True lets commands and apps on the server's machine connect to tailnet devices through the device, so the machine needs no Tailscale app. Off unless asked for. Applies on every call, even when the device is already on.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub outbound: Option<bool>,
     }
     /// Ask Tailscale for a sign-in link for the server's Tailscale device.
     ///

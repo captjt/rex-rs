@@ -10,7 +10,7 @@
 )]
 //! Files blocks (`com.superlogical.fs`).
 //!
-//! Copies files and directories between this machine and a client.
+//! Copies files and directories between this machine and a client, and browses its directories.
 /// Find files and directories to send to the client as a tar, and return the ticket for the rex.data.bytes.v1 stream that carries it. The block writes the tar and ends its output; the stream ends with ok once all of it is sent.
 ///
 /// Calls `com.superlogical.fs.download_begin` on a block. The result is [`download_begin::Output`].
@@ -29,6 +29,48 @@ pub struct DownloadBegin {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub recursive: Option<bool>,
 }
+/// Returns what can be dragged from the cell at, for a client that is starting a drag. No items means there is nothing to drag there. Call it only on a block whose flavor sets drag.
+///
+/// Calls `com.superlogical.fs.drag` on a block. The result is [`drag::Output`].
+///
+/// # Notes
+///
+/// - Call it as `com.superlogical.fs.drag` with `session_id`, `block_id`, and this method's own arguments under `args`.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, Default)]
+pub struct Drag {
+    /// The cell where the drag starts, counted as in a mouse event.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub at: Option<crate::api::types::Cell>,
+}
+/// Tells the block that items were dropped on the cell at. Leave at out for a drop with no position, such as a paste. The output is empty when the block needs nothing more. An error with the code refused means the block declined the items, and its message says why. Call it only on a block whose flavor lists drop.
+///
+/// Calls `com.superlogical.fs.drop` on a block. The result is [`drop::Output`].
+///
+/// # Notes
+///
+/// - Call it as `com.superlogical.fs.drop` with `session_id`, `block_id`, and this method's own arguments under `args`.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, Default)]
+pub struct Drop {
+    /// The cell the items were dropped on, counted as in a mouse event. Left out when the drop has no position, as for a paste or a picked attachment. A drop with no position is not a drop on the top left cell.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub at: Option<crate::api::types::Cell>,
+    /// The dropped items, from a source block's drag output or from the client's own machine. Include path only when the target block has the same host_id as the machine that holds the item. Never include ref.
+    #[serde(
+        default,
+        deserialize_with = "crate::wire::null_as_default",
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    pub items: Vec<crate::api::types::DropItem>,
+}
+/// Return the file, folder or link that is selected in a file browser, with its path, type, size and modification time. The call never downloads a file from cloud storage. It works only on blocks of the browser flavor. Other blocks answer not_supported.
+///
+/// Calls `com.superlogical.fs.selected` on a block. The result is [`selected::Output`].
+///
+/// # Notes
+///
+/// - Call it as `com.superlogical.fs.selected` with `session_id`, `block_id`, and this method's own arguments under `args`.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, Default)]
+pub struct Selected {}
 /// Prepare to receive files and directories from the client as a tar, and return the ticket for the rex.data.bytes.v1 stream that carries it. The client writes the tar and ends its input; the stream ends with ok once every file is in place.
 ///
 /// Calls `com.superlogical.fs.upload_begin` on a block. The result is [`upload_begin::Output`].
@@ -50,9 +92,18 @@ pub struct UploadBegin {
     /// How many bytes of file content the tar will hold. The upload is refused if the destination's filesystem has too little room for them.
     pub size: i64,
 }
+/// Options for the `com.superlogical.fs.browser` flavor, for [`crate::layout::Layout`] block nodes.
+///
+/// Shows the directories of the machine where the block is running, one at a time, and moves through them with the keyboard. It opens files in other blocks, copies paths to the clipboard, and takes the same file copies as the fs flavor, with relative paths in the directory on the screen. Files and folders can be dragged out of it, and files and folders dropped on it are copied into the directory on the screen.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, Default)]
+pub struct BrowserOptions {
+    /// The directory that relative paths in requests are resolved against: an absolute path, or one starting with ~ for the home directory. On Windows, /C:/x means C:\x, so the path from a file:///C:/x URL can be sent unchanged. It must exist. It does not limit which files the block can reach. Defaults to the home directory.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub working_dir: Option<String>,
+}
 /// Options for the `com.superlogical.fs.fs` flavor, for [`crate::layout::Layout`] block nodes.
 ///
-/// Acts as an interface to the filesystem where the block is running
+/// Copies files and directories between the machine where the block is running and a client. It has no view.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, Default)]
 pub struct FsOptions {
     /// The directory that relative paths in requests are resolved against: an absolute path, or one starting with ~ for the home directory. On Windows, /C:/x means C:\x, so the path from a file:///C:/x URL can be sent unchanged. It must exist. It does not limit which files the block can reach. Defaults to the home directory.
@@ -67,17 +118,42 @@ impl crate::method::BlockMethod for DownloadBegin {
     const SHORT_NAME: &'static str = "download_begin";
     type Output = download_begin::Output;
 }
+impl crate::method::BlockMethod for Drag {
+    const CREATOR: &'static str = "com.superlogical.fs";
+    const NAME: &'static str = "com.superlogical.fs.drag";
+    const SHORT_NAME: &'static str = "drag";
+    type Output = drag::Output;
+}
+impl crate::method::BlockMethod for Drop {
+    const CREATOR: &'static str = "com.superlogical.fs";
+    const NAME: &'static str = "com.superlogical.fs.drop";
+    const SHORT_NAME: &'static str = "drop";
+    type Output = drop::Output;
+}
+impl crate::method::BlockMethod for Selected {
+    const CREATOR: &'static str = "com.superlogical.fs";
+    const NAME: &'static str = "com.superlogical.fs.selected";
+    const SHORT_NAME: &'static str = "selected";
+    type Output = selected::Output;
+}
 impl crate::method::BlockMethod for UploadBegin {
     const CREATOR: &'static str = "com.superlogical.fs";
     const NAME: &'static str = "com.superlogical.fs.upload_begin";
     const SHORT_NAME: &'static str = "upload_begin";
     type Output = upload_begin::Output;
 }
-/// The `fs` flavor. Acts as an interface to the filesystem where the block is running
+/// The `browser` flavor. Shows the directories of the machine where the block is running, one at a time, and moves through them with the keyboard. It opens files in other blocks, copies paths to the clipboard, and takes the same file copies as the fs flavor, with relative paths in the directory on the screen. Files and folders can be dragged out of it, and files and folders dropped on it are copied into the directory on the screen.
+pub const BROWSER_FLAVOR: &str = "com.superlogical.fs.browser";
+impl crate::layout::FlavorOptions for BrowserOptions {
+    const FLAVOR: &'static str = "com.superlogical.fs.browser";
+}
+/// The `fs` flavor. Copies files and directories between the machine where the block is running and a client. It has no view.
 pub const FS_FLAVOR: &str = "com.superlogical.fs.fs";
 impl crate::layout::FlavorOptions for FsOptions {
     const FLAVOR: &'static str = "com.superlogical.fs.fs";
 }
+/// Types for [`super::BrowserOptions`].
+pub mod browser_options {}
 /// Types for [`super::DownloadBegin`] (`com.superlogical.fs.download_begin`).
 pub mod download_begin {
     /// The result.
@@ -95,8 +171,69 @@ pub mod download_begin {
         pub size: i64,
     }
 }
+/// Types for [`super::Drag`] (`com.superlogical.fs.drag`).
+pub mod drag {
+    /// The result.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, Default)]
+    pub struct Output {
+        /// The things that can be dragged from the cell. Left out when there is nothing to drag there. That is not an error.
+        #[serde(
+            default,
+            deserialize_with = "crate::wire::null_as_default",
+            skip_serializing_if = "Vec::is_empty"
+        )]
+        pub items: Vec<crate::api::types::DropItem>,
+    }
+}
+/// Types for [`super::Drop`] (`com.superlogical.fs.drop`).
+pub mod drop {
+    /// The result.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, Default)]
+    pub struct Output {
+        /// The items whose content the target wants, each with the data ref to send it to. Left out when the target needs nothing more.
+        #[serde(
+            default,
+            deserialize_with = "crate::wire::null_as_default",
+            skip_serializing_if = "Vec::is_empty"
+        )]
+        pub send: Vec<crate::api::types::SendItem>,
+    }
+}
 /// Types for [`super::FsOptions`].
 pub mod fs_options {}
+/// Types for [`super::Selected`] (`com.superlogical.fs.selected`).
+pub mod selected {
+    /// The result.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, Default)]
+    pub struct Output {
+        /// The selected entry. Left out when nothing is selected. It holds at most one entry, but a later version may return several.
+        #[serde(
+            default,
+            deserialize_with = "crate::wire::null_as_default",
+            skip_serializing_if = "Vec::is_empty"
+        )]
+        pub items: Vec<crate::api::fs::selected::Item>,
+    }
+    /// Appears at `com.superlogical.fs.selected#output/items[]`.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, Default)]
+    pub struct Item {
+        /// What the entry is: file, directory, link or other. A device, socket or pipe is other. Treat any other value as other.
+        pub kind: String,
+        /// The entry's file name, such as report.pdf.
+        pub name: String,
+        /// The entry's absolute path on the machine where the block is running. For a link, this is the path of the link itself.
+        pub path: String,
+        /// The media type without parameters, such as application/pdf. A folder has inode/directory. The type comes from the file's name and first bytes, or from the name alone if the file cannot be read or is only in cloud storage. For a link, this is the type of the file or folder it leads to. Left out for kind other, and when it is not known.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub mime: Option<String>,
+        /// The size of the file in bytes. For a link, the size of the file it leads to. Left out for a folder and when it is not known. An empty file has a size of 0.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub size: Option<i64>,
+        /// When the entry last changed. For a link, when the file or folder it leads to last changed. Left out when it is not known.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub modified_at: Option<String>,
+    }
+}
 /// Types for [`super::UploadBegin`] (`com.superlogical.fs.upload_begin`).
 pub mod upload_begin {
     /// The result.

@@ -1,5 +1,5 @@
 {
-  "api_revision": 31,
+  "api_revision": 64,
   "ordered_methods": [
     "block.close",
     "block.event",
@@ -31,6 +31,23 @@
     "session.zoom_block"
   ],
   "events": [
+    {
+      "name": "block_creators_changed",
+      "scope": "server",
+      "description": "Sent when the list that block_creator.list returns changes, such as when a block plugin is added or crashes. Every client receives it, including clients attached to no session. If your copy of the list has a lower generation, call block_creator.list again.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "generation": {
+            "type": "integer",
+            "description": "The number that block_creator.list now reports in generation. If your copy of the list has this number or a higher one, you already have it."
+          }
+        },
+        "required": [
+          "generation"
+        ]
+      }
+    },
     {
       "name": "client_call_requested",
       "scope": "server",
@@ -961,12 +978,85 @@
           },
           "hash": {
             "type": "string",
-            "description": "The hash of the configuration file just loaded, as client.keymap reports it in config.hash. If your last client.keymap result from this server has the same hash, your keymap is unchanged."
+            "description": "Identifies the keymap the configuration just produced, as client.keymap reports it in config.hash. If your last client.keymap result from this server has the same hash, your keymap is unchanged."
           }
         },
         "required": [
           "generation",
           "hash"
+        ]
+      }
+    },
+    {
+      "name": "network_plugins_changed",
+      "scope": "server",
+      "description": "Sent when the network plugins that server.status lists change, such as when one needs a sign-in, gets a new sign-in link, or starts running. It carries the complete new list without auth_url. A client on the server's machine calls server.status for the link. Only connections that called session.attach_all or session.bootstrap receive it.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "network_plugins": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "object",
+              "properties": {
+                "network": {
+                  "type": "string",
+                  "description": "The network's name, which is also the scheme of its addresses, such as foo for foo://studio."
+                },
+                "addresses": {
+                  "type": [
+                    "array",
+                    "null"
+                  ],
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "The plugin's addresses as the user typed them, such as foo://studio."
+                },
+                "state": {
+                  "type": "string",
+                  "description": "'starting', 'needs_login' (a person must sign in), 'needs_approval' (an administrator of the network must approve this machine), 'running', 'failed' (see error), or 'disabled' (the device policy turned it off, see error). Treat a value you don't know as 'starting'."
+                },
+                "address": {
+                  "type": "string",
+                  "description": "Where callers on the network reach this machine, such as its name on the network. Present while running, if the plugin reported it."
+                },
+                "auth_url": {
+                  "type": "string",
+                  "description": "The link to open to sign in, while state is needs_login. Sent only to callers on the server's Unix socket or named pipe. The network_plugins_changed event never includes it, so call server.status for it."
+                },
+                "error": {
+                  "type": "string",
+                  "description": "A message for a person. While failed or disabled, why the plugin can't run. In other states, a problem that doesn't stop the plugin, such as a rejected sign-in or an address on the network that the server can't listen on."
+                }
+              },
+              "required": [
+                "network",
+                "state"
+              ]
+            },
+            "description": "Every network plugin as server.status now lists it, without auth_url. Call server.status for the link."
+          }
+        }
+      }
+    },
+    {
+      "name": "plugins_changed",
+      "scope": "server",
+      "description": "Sent when the block plugins that server.status reports change, such as when one crashes, restarts, or is added. Every client receives it, including clients that are not attached to a session. If your copy of the plugins has a lower generation, call server.status again.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "generation": {
+            "type": "integer",
+            "description": "The number that server.status now reports in plugins_generation. If your copy of the plugins has this number or a higher one, you already have it."
+          }
+        },
+        "required": [
+          "generation"
         ]
       }
     },
@@ -1048,7 +1138,7 @@
         "properties": {
           "error": {
             "type": "string",
-            "description": "Why built-in Tailscale turned off after its HTTPS listener failed. The next enable clears it."
+            "description": "A message for a person. While disabled: why Tailscale is off when nobody turned it off, such as a security tool that blocked it. The next enable clears it. While starting: what the start is waiting for, such as someone to approve the program that runs Tailscale. It clears by itself."
           },
           "state": {
             "type": "string",
@@ -1113,6 +1203,10 @@
           "control_url": {
             "type": "string",
             "description": "The control server the device uses, such as a Headscale server. Left out for Tailscale's own, while built-in Tailscale is off, and by older servers."
+          },
+          "outbound": {
+            "type": "boolean",
+            "description": "True if commands and apps on the server's machine may connect to tailnet devices through the device. Left out when that's off, while built-in Tailscale is off, and by older servers."
           }
         },
         "required": [
@@ -1136,6 +1230,52 @@
       }
     },
     {
+      "name": "block_availability_changed",
+      "scope": "session",
+      "description": "Sent when a block becomes unavailable, when its state, reason, or retry time changes, and when it is available again. availability is what session.view now reports for the block, and is left out once it is available. Only a plugin block, or a block the server keeps because nothing offers its flavor, sends it. This is a session event.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "block_id": {
+            "type": "string",
+            "description": "The block whose availability changed."
+          },
+          "availability": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "The block's availability now, as session.view reports it. Left out when the block is available again.",
+            "properties": {
+              "state": {
+                "type": "string",
+                "description": "What the block is doing: 'starting' (calls wait for it to start) or 'unavailable' (calls fail with block_unavailable). Treat a value you don't know as 'unavailable'."
+              },
+              "reason": {
+                "type": "string",
+                "description": "A short stable word that says why, such as plugin_crashed. More reasons may come later. Show a reason you don't know as it is, or show message."
+              },
+              "message": {
+                "type": "string",
+                "description": "The reason as a short sentence for people, such as 'the plugin crashed'. Show it as it is. It may be left out."
+              },
+              "retry_at": {
+                "type": "string",
+                "description": "When the server will next try to bring the block back by itself, as an RFC 3339 timestamp. Left out when no time is set."
+              }
+            },
+            "required": [
+              "state",
+              "reason"
+            ]
+          }
+        },
+        "required": [
+          "block_id"
+        ]
+      }
+    },
+    {
       "name": "block_closed",
       "scope": "session",
       "description": "Sent when a block closes and leaves the session, including when the session is destroyed. API calls that name the block fail from then on, though the block may still be shutting down. This is a session event.",
@@ -1145,6 +1285,26 @@
           "block_id": {
             "type": "string",
             "description": "The block that closed."
+          },
+          "creator_name": {
+            "type": "string",
+            "description": "The creator that made the block, such as com.superlogical.terminal."
+          },
+          "flavor": {
+            "type": "string",
+            "description": "The flavor the block was made from, such as com.superlogical.terminal.shell. Left out when the block has none."
+          },
+          "label": {
+            "type": "string",
+            "description": "The label the block had when it closed."
+          },
+          "host": {
+            "type": "string",
+            "description": "The host the block ran on, as the ID of a record from hosts.list, such as host:<uuid>. Left out when the block ran on this server. The record may no longer be in hosts.list."
+          },
+          "reason": {
+            "type": "string",
+            "description": "Why the block closed: 'request' (a client closed the block, its layer, or its window), 'exit' (the block closed itself, as a terminal does when its program exits), or 'session' (the session was destroyed or the server stopped). Treat a value you don't know as 'request'."
           }
         },
         "required": [
@@ -1162,6 +1322,46 @@
           "block_id": {
             "type": "string",
             "description": "The new block's ID."
+          },
+          "creator_name": {
+            "type": "string",
+            "description": "The creator that made the block, such as com.superlogical.terminal."
+          },
+          "flavor": {
+            "type": "string",
+            "description": "The flavor the block was made from, such as com.superlogical.terminal.shell. Left out when the block has none."
+          },
+          "label": {
+            "type": "string",
+            "description": "The block's label when it was created."
+          },
+          "host": {
+            "type": "string",
+            "description": "The host the block runs on, as the ID of a record from hosts.list, such as host:<uuid>. Left out when the block runs on this server."
+          },
+          "ui": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "The kinds of user interface the block presents, in the order it prefers them. 'terminal' means the block serves the terminal data stream and the methods and events a terminal renderer uses, so draw it as a terminal. More kinds may come later: skip a kind you don't know and use the first one you do. Left out when the block presents none. A server that predates this member never sends it. With such a server, decide by creator_name as before. This is the list when the block was created, as session.view would show it then."
+          },
+          "drag": {
+            "type": "boolean",
+            "description": "True if items can be dragged out of the block, as in session.view when the block was created."
+          },
+          "drop": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "What the block accepts when items are dropped on it, as in session.view when the block was created."
           }
         },
         "required": [
@@ -1553,7 +1753,7 @@
     {
       "name": "creator_changed",
       "scope": "session",
-      "description": "Sent when the creators available in the session change, such as when one is added. Call block_creator.list for the new list. This is a session event.",
+      "description": "Sent when a creator is added to the session, replaced, or removed, once for each creator. It isn't sent when a creator becomes unavailable. To keep a copy of the list that block_creator.list returns, follow block_creators_changed instead. This is a session event.",
       "schema": {
         "type": "object",
         "properties": {}
