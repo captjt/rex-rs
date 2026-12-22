@@ -18,6 +18,21 @@ version doesn't connect to Rex 1.0.1; use 0.1 with it.
 - `Terminal::input` sends text, pastes, and key presses in one write; `paste`, `press`, and
   `submit` build on it. `send_line` and `interrupt` press Enter and Ctrl-C through it, encoded
   for the program's keyboard modes.
+- `Client::new_block` creates a block from a flavor's options, with a label and a host to run it
+  on. `Client::block_info` describes a block: its creator, machine, UI, and what can be dragged
+  out of it and dropped on it. `Client::wait_until_available` waits out a block whose plugin is
+  starting or down.
+- `rex::open`: `Client::open_items` opens files and directories in the block that suits their
+  type, and `Viewer` drives a file viewer.
+- `rex::files::FileBrowser` drives a file browser: its selection, and dragging files out of it.
+- `rex::dnd` drags and drops between blocks. On one machine the target gets the paths; across
+  machines, or with `Drag::copy_content`, the content is relayed from the source block to the
+  target as a tar archive.
+- `MockServer::emit_session` sends a session event, and mock data streams use the
+  `channel_nonce` that `data.connect` asks for.
+- The live tests no longer assume the server shares the test's files or network: they make
+  their files through the server, in temporary directories on its machine, and tunnel to
+  themselves. That lets them run against a server on another machine, such as in a container.
 - Breaking: generated types follow the API. `block.close` takes `undoable_for_secs` instead of
   `undoable`; `data::Connect` gains `channel_nonce` and `session::NewBlock` gains `host`.
 
