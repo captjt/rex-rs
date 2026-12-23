@@ -33,7 +33,8 @@ previews" below). It does two things:
 
 - **Tests the crate on `main` against every build the channel ships now**: the newest server for
   macOS and for Linux, and the server inside the newest Rex.app, which is often older than the
-  newest server. Each must match its checksum or be signed by Rex's developer team, and runs
+  newest server. Server archives must match the release list's checksum, and macOS builds must be
+  signed by Rex's developer team, except standalone 1.0 servers, which Rex didn't sign. Each runs
   isolated. If the crate doesn't work with one, the run opens an issue labeled `rex-update` and
   `breaking`, or comments on the issue that server version already has.
 - **Watches for new APIs.** When the newest server is a version this crate isn't generated from, it
@@ -42,9 +43,9 @@ previews" below). It does two things:
   crate passes the tests, and links the run, whose artifact holds the regenerated snapshot and
   code.
 
-It tests servers, not the apps themselves: the crate connects to servers only, and doesn't support
-Windows. Rex for iOS has no server of its own. Run it by hand with `gh workflow run rex-updates.yml -f force=true -f dry_run=true` to see the issue it
-would open without opening it; add `-f channel=preview` for the preview channel.
+It tests servers, not the apps themselves, because the crate connects only to servers. Run it by
+hand with `gh workflow run rex-updates.yml -f force=true -f dry_run=true` to see the issue it would
+open without opening it; add `-f channel=preview` for the preview channel.
 
 Then, with the new release running locally:
 

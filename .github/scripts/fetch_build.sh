@@ -29,8 +29,13 @@ signed_by_rex() {
 case "$file" in
   *.zip)
     unzip -q "$file" -d "$dir"
-    # The server starts the network helpers beside it, so they're checked too.
-    for program in "$dir"/*; do signed_by_rex "$program"; done
+    case "$(jq -r .server_version <<<"$1")" in
+      # Rex signs this archive's programs from 1.1 on. Before that, as on Linux, only the checksum
+      # vouches for them.
+      1.0.*) [ -n "$sha256" ] || { echo "::error::no checksum for $url"; exit 1; } ;;
+      # The server starts the network helpers beside it, so they're checked too.
+      *) for program in "$dir"/*; do signed_by_rex "$program"; done ;;
+    esac
     bin="$dir/rex"
     ;;
   *.tar.gz)
