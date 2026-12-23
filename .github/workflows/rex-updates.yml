@@ -1,28 +1,33 @@
 name: Rex updates
 
-# Watches Rex.app's update feeds: stable, and preview, which ships Rex servers before they're
-# stable. When a feed ships a Rex server version this crate hasn't been generated from, this
-# downloads the release, checks its signature, runs its server isolated on a macOS runner, and
-# opens an issue that says whether the released crate still works with it and what changed in the
-# API. A pre-release's issue is also labeled `preview`. The preview feed lists stable releases too;
-# those are left to the stable schedule. The regenerated code is attached to the run as an
-# artifact.
+# Tests the released crate against every build of Rex people can have now, and watches for new APIs.
+#
+# Each run covers one channel, stable or preview. It tests the crate against the channel's newest
+# server for macOS and Linux, and against the server inside its newest Rex.app, which is often an
+# older one. Each is downloaded, checked, and run isolated. A build the crate doesn't work with gets
+# an issue, or a comment on the issue its server version already has.
+#
+# When the newest server is a version this crate hasn't been generated from, the run also
+# regenerates the crate from it and opens an issue that says what changed in the API. A
+# pre-release's issue is also labeled `preview`. If the preview channel's newest server is a stable
+# release, its issue is left to the stable schedule. The regenerated code is attached to the run as
+# an artifact.
 
 on:
   schedule:
-    # The stable feed.
+    # The stable channel.
     - cron: "41 7 * * *"
-    # The preview feed. REX_CHANNEL below tells the two apart by this schedule.
+    # The preview channel. REX_CHANNEL below tells the two apart by this schedule.
     - cron: "11 8 * * *"
   workflow_dispatch:
     inputs:
       channel:
-        description: Which update feed to read
+        description: Which channel to check
         type: choice
         options: [stable, preview]
         default: stable
       force:
-        description: Analyze the latest release even if this crate already covers it, or an issue exists
+        description: Analyze the newest server even if this crate already covers it, or an issue exists
         type: boolean
         default: false
       dry_run:
@@ -34,7 +39,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: rex-updates
+  group: rex-updates-${{ github.ref }}
 
 env:
   REX_CHANNEL: ${{ inputs.channel || (github.event.schedule == '11 8 * * *' && 'preview') || 'stable' }}
@@ -44,33 +49,35 @@ env:
 
 jobs:
   check:
-    name: check the update feed
+    name: find what the channel ships
     runs-on: ubuntu-latest
     permissions:
       contents: read
       issues: read
     outputs:
       new: ${{ steps.decide.outputs.new }}
-      release: ${{ steps.feed.outputs.release }}
+      release: ${{ steps.latest.outputs.release }}
+      version: ${{ steps.decide.outputs.version }}
     steps:
       - uses: actions/checkout@v7
-      - name: Read the newest release
-        id: feed
+      - name: Read the newest server and app
+        id: latest
         run: |
           release="$(python3 -I .github/scripts/latest_rex.py --channel "$REX_CHANNEL")"
-          echo "$release" | jq 'del(.notes)'
+          echo "$release" | jq .
           echo "release=$release" >> "$GITHUB_OUTPUT"
       - name: Decide whether it's new
         id: decide
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE: ${{ steps.feed.outputs.release }}
+          RELEASE: ${{ steps.latest.outputs.release }}
           FORCE: ${{ inputs.force }}
         run: |
           version="$(echo "$RELEASE" | jq -r .server_version)"
           preview="$(echo "$RELEASE" | jq -r .preview)"
           snapshot="$(jq -r .rex_version crates/rex/schema/source.json)"
-          existing="$(gh issue list --repo "$GITHUB_REPOSITORY" --state all --label rex-update --search "\"Rex $version\" in:title" --json number --jq 'length')"
+          existing="$(gh issue list --repo "$GITHUB_REPOSITORY" --state all --label rex-update --search "\"Rex $version released\" in:title" --json number --jq 'length')"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "latest Rex server: $version; crate generated from: $snapshot; issues for it: $existing"
           if [ "$FORCE" = "true" ]; then
             echo "new=true" >> "$GITHUB_OUTPUT"
@@ -84,11 +91,42 @@ jobs:
             echo "new=true" >> "$GITHUB_OUTPUT"
           fi
 
-  analyze:
-    name: analyze Rex ${{ fromJSON(needs.check.outputs.release).server_version }}
+  compat:
+    name: ${{ matrix.build.name }}
     needs: check
-    if: needs.check.outputs.new == 'true'
-    # The Rex server is a universal binary; GitHub's Intel macOS pool reliably has runners.
+    strategy:
+      fail-fast: false
+      matrix:
+        build: ${{ fromJSON(needs.check.outputs.release).builds }}
+    runs-on: ${{ matrix.build.runner }}
+    timeout-minutes: 30
+    env:
+      BUILD: ${{ toJSON(matrix.build) }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: |
+          mkdir -p "$RUNNER_TEMP/result"
+          echo "$BUILD" > "$RUNNER_TEMP/result/build.json"
+      - name: Download it and check that it's Rex's
+        run: bash .github/scripts/fetch_build.sh "$BUILD"
+      - name: Does the released crate work with it?
+        # A build the crate doesn't work with is reported below. Only a check that didn't finish,
+        # and so wrote no result, fails the run.
+        run: |
+          cargo xtask compat --rex "$REX_BIN" --no-record --json "$RUNNER_TEMP/result/compat.json" ||
+            test -s "$RUNNER_TEMP/result/compat.json"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: compat-${{ matrix.build.id }}
+          path: ${{ runner.temp }}/result
+
+  analyze:
+    name: analyze Rex ${{ needs.check.outputs.version }}
+    needs: [check, compat]
+    if: ${{ !cancelled() && needs.check.outputs.new == 'true' }}
     runs-on: macos-15-intel
     timeout-minutes: 45
     permissions:
@@ -100,31 +138,12 @@ jobs:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-
-      - name: Download Rex and check its signature
-        run: |
-          url="$(echo "$RELEASE" | jq -r .dmg_url)"
-          curl -fsSL --retry 3 -A rex-rs-update-check -o "$RUNNER_TEMP/rex.dmg" "$url"
-          mnt="$RUNNER_TEMP/rex-dmg"
-          hdiutil attach -nobrowse -readonly -mountpoint "$mnt" "$RUNNER_TEMP/rex.dmg" >/dev/null
-          app="$(find "$mnt" -maxdepth 1 -name '*.app' | head -1)"
-          cp -R "$app" "$RUNNER_TEMP/Rex.app"
-          hdiutil detach "$mnt" >/dev/null
-          bin="$RUNNER_TEMP/Rex.app/Contents/Helpers/Rex Server.rex/Contents/MacOS/rex"
-          for target in "$RUNNER_TEMP/Rex.app" "$bin"; do
-            codesign --verify --deep --strict "$target"
-            team="$(codesign -dv "$target" 2>&1 | sed -n 's/^TeamIdentifier=//p')"
-            if [ "$team" != "$REX_TEAM_ID" ]; then
-              echo "::error::$target is signed by team '$team', not $REX_TEAM_ID"
-              exit 1
-            fi
-          done
-          echo "REX_BIN=$bin" >> "$GITHUB_ENV"
-
-      - name: Does the released crate still work with it?
-        id: compat
-        continue-on-error: true
-        run: cargo xtask compat --rex "$REX_BIN" --no-record --json "$RUNNER_TEMP/compat.json"
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: compat-*
+          path: ${{ runner.temp }}/builds
+      - name: Download Rex and check that it's Rex's
+        run: bash .github/scripts/fetch_build.sh "$(jq -c '.builds[] | select(.id == "server-macos")' <<<"$RELEASE")"
 
       - name: What changed in the API?
         id: fetch
@@ -134,6 +153,9 @@ jobs:
       - name: Do the regenerated types pass the tests?
         id: tests
         continue-on-error: true
+        env:
+          # The issue quotes the errors, and finds them by the start of the line.
+          CARGO_TERM_COLOR: never
         run: |
           set -o pipefail
           cargo test --workspace --all-features 2>&1 | tee "$RUNNER_TEMP/tests.txt"
@@ -147,18 +169,16 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: rex-${{ fromJSON(needs.check.outputs.release).server_version }}
+          name: rex-${{ needs.check.outputs.version }}
           path: |
-            ${{ runner.temp }}/compat.json
             ${{ runner.temp }}/api-changes.txt
             ${{ runner.temp }}/tests.txt
             ${{ runner.temp }}/regenerated.patch
 
       - name: Open the issue
-        if: always() && steps.compat.outcome != 'skipped'
+        if: always() && steps.fetch.outcome != 'skipped'
         env:
           GH_TOKEN: ${{ github.token }}
-          COMPAT_OUTCOME: ${{ steps.compat.outcome }}
           FETCH_OUTCOME: ${{ steps.fetch.outcome }}
           TESTS_OUTCOME: ${{ steps.tests.outcome }}
           DRY_RUN: ${{ inputs.dry_run }}
@@ -168,14 +188,14 @@ jobs:
           preview="$(echo "$RELEASE" | jq -r .preview)"
           snapshot="$(jq -r .rex_version crates/rex/schema/source.json)"
           revision="$(jq -r .api_revision crates/rex/schema/source.json)"
-          compat="$RUNNER_TEMP/compat.json"
+          compat="$RUNNER_TEMP/builds/compat-server-macos/compat.json"
           result="$(jq -r '.[0].result // "unknown"' "$compat" 2>/dev/null || echo unknown)"
-          failed="$(jq -r '.[0].live.failed // 0' "$compat" 2>/dev/null || echo 0)"
+          broken="$(python3 -I .github/scripts/builds.py broken "$RUNNER_TEMP/builds" "$version")"
           drift="$(jq -r '.[0].api_drift | if . == null then "unknown" else "\(.added) added, \(.removed) removed, \(.changed) changed" end' "$compat" 2>/dev/null || echo unknown)"
           revisions="$(jq -r '.[0].server_revisions | map(tostring) | join("–")' "$compat" 2>/dev/null || echo unknown)"
 
           labels="rex-update"
-          if [ "$result" = "incompatible" ] || [ "$failed" != "0" ] || [ "$COMPAT_OUTCOME" = "failure" ]; then
+          if [ -n "$broken" ]; then
             verdict="breaks rex-rs"
             labels="$labels,breaking"
           elif ! grep -q "^no API changes" "$RUNNER_TEMP/api-changes.txt" 2>/dev/null; then
@@ -190,10 +210,10 @@ jobs:
           title="Rex $version released: $verdict"
 
           {
-            echo "Rex.app $(echo "$RELEASE" | jq -r .app_version) (build $(echo "$RELEASE" | jq -r .build)), published $(echo "$RELEASE" | jq -r .published), bundles Rex server **$version** (\`$(echo "$RELEASE" | jq -r .server_commit)\`). rex-rs is generated from Rex $snapshot, API revision $revision."
+            echo "Rex server **$version** (\`$(echo "$RELEASE" | jq -r .server_commit)\`) was published on the $REX_CHANNEL channel at $(echo "$RELEASE" | jq -r .published). rex-rs is generated from Rex $snapshot, API revision $revision."
             if [ "$preview" = "true" ]; then
               echo
-              echo "**This is a preview**, from Rex.app's preview feed. Follow it on a branch named for the release, such as \`rex-1.1\`, and don't release from that branch as an ordinary version: a crate generated from a preview refuses every server on the stable release. See MAINTAINING.md, \"Rex previews\"."
+              echo "**This is a preview.** Follow it on a branch named for the release, such as \`rex-1.1\`, and don't release from that branch as an ordinary version: a crate generated from a preview refuses every server on the stable release. See MAINTAINING.md, \"Rex previews\"."
             fi
             echo
             echo "## Does the released crate work with it?"
@@ -202,13 +222,17 @@ jobs:
               exact) echo "Yes. The server speaks API revisions $revisions, and its newest is the crate's." ;;
               translated) echo "Yes, through translation: the server speaks revisions $revisions and answers the crate in revision $revision." ;;
               incompatible) echo "**No.** The server refused the crate's API revision $revision (\`$(jq -r '.[0].note | sub("^refused the handshake: "; "")' "$compat")\`). Every rex-rs user is broken by this release until a new rex-rs is published." ;;
-              *) echo "Unknown: the compatibility check didn't finish ($COMPAT_OUTCOME). See the run." ;;
+              *) echo "Unknown: the compatibility check didn't finish. See the run." ;;
             esac
             if [ -s "$compat" ] && [ "$(jq -r '.[0].live' "$compat")" != "null" ]; then
               echo
-              echo "Live tests against it: $(jq -r '.[0].live.passed' "$compat") passed, $failed failed."
+              echo "Live tests on macOS: $(jq -r '.[0].live.passed' "$compat") passed, $(jq -r '.[0].live.failed' "$compat") failed."
               jq -r '.[0].live.failures[]? | "- `\(.)`"' "$compat"
             fi
+            echo
+            echo "Every build the $REX_CHANNEL channel ships now, tested in this run:"
+            echo
+            python3 -I .github/scripts/builds.py table "$RUNNER_TEMP/builds"
             echo
             echo "## What changed in the API"
             echo
@@ -244,7 +268,8 @@ jobs:
             echo
             echo "Following MAINTAINING.md, \"Updating for a new Rex release\":"
             echo
-            echo "- [ ] Update Rex.app, then run \`cargo xtask compat\` on a Mac to record the released crate against $version"
+            echo "- [ ] Get $version: update Rex.app, or if it doesn't bundle it yet, download [the archive]($(echo "$RELEASE" | jq -r '.builds[] | select(.id == "server-macos") | .url')) and pass its \`rex\` to the \`xtask\` commands with \`--rex PATH\`"
+            echo "- [ ] \`cargo xtask compat\` on a Mac, to record the released crate against $version"
             echo "- [ ] \`cargo xtask fetch\` and review the API changes above"
             echo "- [ ] Check the hand-written layers the changes touch"
             echo "- [ ] \`cargo test\` and \`REX_LIVE=1 cargo test --test live -- --test-threads=1\`"
@@ -267,3 +292,33 @@ jobs:
               --description "$(case $label in breaking) echo 'A Rex release breaks rex-rs';; api-changes) echo 'A Rex release changes the API';; preview) echo 'A Rex preview, ahead of a stable release';; *) echo 'A new Rex release';; esac)" >/dev/null
           done
           gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --label "$labels" --body-file "$RUNNER_TEMP/issue.md"
+
+  report:
+    name: report the builds that don't work
+    needs: [check, compat, analyze]
+    # After analyze, whose issue may report them already.
+    if: ${{ !cancelled() && needs.check.result == 'success' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: compat-*
+          path: ${{ runner.temp }}/builds
+      - name: Report them
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          set -o pipefail
+          args=()
+          if [ "$DRY_RUN" = "true" ]; then args=(--dry-run); fi
+          {
+            python3 -I .github/scripts/builds.py table "$RUNNER_TEMP/builds"
+            echo
+            python3 -I .github/scripts/builds.py report "$RUNNER_TEMP/builds" "${args[@]}"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
