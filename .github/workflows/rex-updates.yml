@@ -1,23 +1,22 @@
 name: Rex updates
 
-# Watches Rex.app's update feeds: stable, and preview, which ships Rex servers before they're
-# stable. When a feed ships a Rex server version this crate hasn't been generated from, this
-# downloads the release, checks its signature, runs its server isolated on a macOS runner, and
+# Watches Rex's server release lists: stable, and preview, which gets Rex servers before they're
+# stable. When a list names a Rex server version this crate hasn't been generated from, this
+# downloads the release, checks its checksum and signature, runs it isolated on a macOS runner, and
 # opens an issue that says whether the released crate still works with it and what changed in the
-# API. A pre-release's issue is also labeled `preview`. The preview feed lists stable releases too;
-# those are left to the stable schedule. The regenerated code is attached to the run as an
-# artifact.
+# API. A pre-release's issue is also labeled `preview`. If the preview list names a stable release,
+# it's left to the stable schedule. The regenerated code is attached to the run as an artifact.
 
 on:
   schedule:
-    # The stable feed.
+    # The stable list.
     - cron: "41 7 * * *"
-    # The preview feed. REX_CHANNEL below tells the two apart by this schedule.
+    # The preview list. REX_CHANNEL below tells the two apart by this schedule.
     - cron: "11 8 * * *"
   workflow_dispatch:
     inputs:
       channel:
-        description: Which update feed to read
+        description: Which release list to read
         type: choice
         options: [stable, preview]
         default: stable
@@ -44,27 +43,27 @@ env:
 
 jobs:
   check:
-    name: check the update feed
+    name: check the release list
     runs-on: ubuntu-latest
     permissions:
       contents: read
       issues: read
     outputs:
       new: ${{ steps.decide.outputs.new }}
-      release: ${{ steps.feed.outputs.release }}
+      release: ${{ steps.latest.outputs.release }}
     steps:
       - uses: actions/checkout@v7
       - name: Read the newest release
-        id: feed
+        id: latest
         run: |
           release="$(python3 -I .github/scripts/latest_rex.py --channel "$REX_CHANNEL")"
-          echo "$release" | jq 'del(.notes)'
+          echo "$release" | jq .
           echo "release=$release" >> "$GITHUB_OUTPUT"
       - name: Decide whether it's new
         id: decide
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE: ${{ steps.feed.outputs.release }}
+          RELEASE: ${{ steps.latest.outputs.release }}
           FORCE: ${{ inputs.force }}
         run: |
           version="$(echo "$RELEASE" | jq -r .server_version)"
@@ -88,7 +87,7 @@ jobs:
     name: analyze Rex ${{ fromJSON(needs.check.outputs.release).server_version }}
     needs: check
     if: needs.check.outputs.new == 'true'
-    # The Rex server is a universal binary; GitHub's Intel macOS pool reliably has runners.
+    # The archive holds universal binaries; GitHub's Intel macOS pool reliably has runners.
     runs-on: macos-15-intel
     timeout-minutes: 45
     permissions:
@@ -101,25 +100,22 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
 
-      - name: Download Rex and check its signature
+      - name: Download Rex and check its checksum and signature
         run: |
-          url="$(echo "$RELEASE" | jq -r .dmg_url)"
-          curl -fsSL --retry 3 -A rex-rs-update-check -o "$RUNNER_TEMP/rex.dmg" "$url"
-          mnt="$RUNNER_TEMP/rex-dmg"
-          hdiutil attach -nobrowse -readonly -mountpoint "$mnt" "$RUNNER_TEMP/rex.dmg" >/dev/null
-          app="$(find "$mnt" -maxdepth 1 -name '*.app' | head -1)"
-          cp -R "$app" "$RUNNER_TEMP/Rex.app"
-          hdiutil detach "$mnt" >/dev/null
-          bin="$RUNNER_TEMP/Rex.app/Contents/Helpers/Rex Server.rex/Contents/MacOS/rex"
-          for target in "$RUNNER_TEMP/Rex.app" "$bin"; do
-            codesign --verify --deep --strict "$target"
-            team="$(codesign -dv "$target" 2>&1 | sed -n 's/^TeamIdentifier=//p')"
+          curl -fsSL --retry 3 -A rex-rs-update-check -o "$RUNNER_TEMP/rex.zip" "$(echo "$RELEASE" | jq -r .archive_url)"
+          echo "$(echo "$RELEASE" | jq -r .archive_sha256)  $RUNNER_TEMP/rex.zip" | shasum -a 256 -c -
+          dir="$RUNNER_TEMP/rex-server"
+          unzip -q "$RUNNER_TEMP/rex.zip" -d "$dir"
+          # The server starts the network helpers beside it, so they're checked too.
+          for program in "$dir"/*; do
+            codesign --verify --strict "$program"
+            team="$(codesign -dv "$program" 2>&1 | sed -n 's/^TeamIdentifier=//p')"
             if [ "$team" != "$REX_TEAM_ID" ]; then
-              echo "::error::$target is signed by team '$team', not $REX_TEAM_ID"
+              echo "::error::$program is signed by team '$team', not $REX_TEAM_ID"
               exit 1
             fi
           done
-          echo "REX_BIN=$bin" >> "$GITHUB_ENV"
+          echo "REX_BIN=$dir/rex" >> "$GITHUB_ENV"
 
       - name: Does the released crate still work with it?
         id: compat
@@ -190,10 +186,10 @@ jobs:
           title="Rex $version released: $verdict"
 
           {
-            echo "Rex.app $(echo "$RELEASE" | jq -r .app_version) (build $(echo "$RELEASE" | jq -r .build)), published $(echo "$RELEASE" | jq -r .published), bundles Rex server **$version** (\`$(echo "$RELEASE" | jq -r .server_commit)\`). rex-rs is generated from Rex $snapshot, API revision $revision."
+            echo "Rex server **$version** (\`$(echo "$RELEASE" | jq -r .server_commit)\`) was published on the $REX_CHANNEL channel at $(echo "$RELEASE" | jq -r .published). Rex.app may not bundle it yet. rex-rs is generated from Rex $snapshot, API revision $revision."
             if [ "$preview" = "true" ]; then
               echo
-              echo "**This is a preview**, from Rex.app's preview feed. Follow it on a branch named for the release, such as \`rex-1.1\`, and don't release from that branch as an ordinary version: a crate generated from a preview refuses every server on the stable release. See MAINTAINING.md, \"Rex previews\"."
+              echo "**This is a preview.** Follow it on a branch named for the release, such as \`rex-1.1\`, and don't release from that branch as an ordinary version: a crate generated from a preview refuses every server on the stable release. See MAINTAINING.md, \"Rex previews\"."
             fi
             echo
             echo "## Does the released crate work with it?"
@@ -244,7 +240,8 @@ jobs:
             echo
             echo "Following MAINTAINING.md, \"Updating for a new Rex release\":"
             echo
-            echo "- [ ] Update Rex.app, then run \`cargo xtask compat\` on a Mac to record the released crate against $version"
+            echo "- [ ] Get $version: update Rex.app, or if it doesn't bundle it yet, download [the archive]($(echo "$RELEASE" | jq -r .archive_url)) and pass its \`rex\` to the \`xtask\` commands with \`--rex PATH\`"
+            echo "- [ ] \`cargo xtask compat\` on a Mac, to record the released crate against $version"
             echo "- [ ] \`cargo xtask fetch\` and review the API changes above"
             echo "- [ ] Check the hand-written layers the changes touch"
             echo "- [ ] \`cargo test\` and \`REX_LIVE=1 cargo test --test live -- --test-threads=1\`"
