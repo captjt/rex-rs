@@ -130,6 +130,9 @@ jobs:
       - name: Do the regenerated types pass the tests?
         id: tests
         continue-on-error: true
+        env:
+          # The issue quotes the errors, and finds them by the start of the line.
+          CARGO_TERM_COLOR: never
         run: |
           set -o pipefail
           cargo test --workspace --all-features 2>&1 | tee "$RUNNER_TEMP/tests.txt"
