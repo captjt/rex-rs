@@ -28,15 +28,15 @@ doesn't.
 
 ## Updating for a new Rex release
 
-`.github/workflows/rex-updates.yml` watches Rex.app's stable update feed daily. When a release
-bundles a Rex server version this crate isn't generated from, it downloads the release, refuses
-it unless it's signed by Rex's developer team, runs its server isolated on a macOS runner, and
-opens an issue labeled `rex-update`, plus `breaking` if the released crate doesn't work with it or
-`api-changes` if the API changed. The issue says whether the crate still works, lists the API
-changes, says whether the regenerated crate passes the tests, and links the run, whose artifact
-holds the regenerated snapshot and code. Run it by hand with
+`.github/workflows/rex-updates.yml` watches Rex.app's stable and preview update feeds daily (see
+"Rex previews" below). When a release bundles a Rex server version this crate isn't generated
+from, it downloads the release, refuses it unless it's signed by Rex's developer team, runs its
+server isolated on a macOS runner, and opens an issue labeled `rex-update`, plus `breaking` if the
+released crate doesn't work with it or `api-changes` if the API changed. The issue says whether
+the crate still works, lists the API changes, says whether the regenerated crate passes the tests,
+and links the run, whose artifact holds the regenerated snapshot and code. Run it by hand with
 `gh workflow run rex-updates.yml -f force=true -f dry_run=true` to see the issue it would open
-without opening it.
+without opening it; add `-f channel=preview` for the preview feed.
 
 Then, with the new release running locally:
 
