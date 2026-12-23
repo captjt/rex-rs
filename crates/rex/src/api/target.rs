@@ -67,7 +67,8 @@ pub struct Complete {
 /// - An empty session query selects the caller's session, or the only session if there's just one. With no sessions it's `not_found`, and with several it's `ambiguous`.
 /// - An empty window query selects the window that holds `context.block_id`. If that block isn't set or is detached, it selects the active window of the session being searched. If several sessions are searched, because neither `scope.session` nor the context names one, it's `ambiguous`, and `candidates` lists the sessions to choose from.
 /// - An empty block query selects `context.block_id` if that block is among those searched. Otherwise it selects the focused block of the window an empty window query would choose. With `scope.window`, it ignores `context.block_id` and selects that window's focused block.
-/// - Block searches include detached blocks, which are running but aren't placed in any window. `scope.window` leaves them out. A block's `where` reads `window 2` or `detached`. When several sessions are searched, it names the session too, as in `window 2 of work`, and a window's `where` reads `in work`.
+/// - A block candidate has a `layer_id`, the layer that holds the block. Pass it to `session.set_layer_state` to hide or show a floating pane you found by label, without reading `session.view`. A pane of the window's own layout is in the window's tiled layer. Older servers leave `layer_id` out.
+/// - Block searches include detached blocks, which are running but aren't placed in any window. They have no `window_id` or `layer_id`. `scope.window` leaves them out. A block's `where` reads `window 2` or `detached`. When several sessions are searched, it names the session too, as in `window 2 of work`, and a window's `where` reads `in work`.
 /// - To look up a connected client, such as Rex.app, set `kinds` to `["client"]`. A client query matches a full ID, a label, or the end of an ID, since clients have no positions. Every connected client is searched, unless `scope.session` limits the search to clients attached to that session.
 /// - An empty client query selects `context.client_id` if that client is among those searched. Otherwise it selects the only client that reported its kind as `app` when it connected, such as Rex.app. With no app it's `not_found`, and with several it's `ambiguous`.
 /// - `scope.window` is looked up among the sessions being searched. The call fails with `bad_request` if `kinds` includes `session` and `scope` is sent, even as an empty object, or if `scope.window` is set and `kinds` isn't just `block`. A query or scope that contains a control character, such as a newline, fails the same way.
@@ -122,6 +123,7 @@ pub mod complete {
     ///         "kind": "block",
     ///         "session_id": "session:<uuid>",
     ///         "window_id": "window:01234567-89ab-cdef-0123-456789abcde1",
+    ///         "layer_id": "layer:<uuid>",
     ///         "block_id": "block:<uuid>",
     ///         "label": "shell",
     ///         "where": "window 1"
@@ -174,6 +176,7 @@ pub mod resolve {
     ///         "kind": "block",
     ///         "session_id": "session:<uuid>",
     ///         "window_id": "window:<uuid>",
+    ///         "layer_id": "layer:<uuid>",
     ///         "block_id": "block:<uuid>",
     ///         "label": "shell",
     ///         "where": "window 1"

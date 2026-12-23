@@ -7,7 +7,7 @@ use rex::data::{
     TerminalStream,
 };
 use rex::testing::MockServer;
-use rex::{BlockRef, Error, Terminal};
+use rex::{BlockRef, Error, InputPart, Terminal};
 use serde_json::json;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -87,7 +87,8 @@ async fn terminal_streams_separate_rex_messages_from_output() {
     common::assert_requests_valid(&server);
 }
 
-/// A fake terminal: `write` appends to its screen, `format` reads it.
+/// A fake terminal: `write` and `input` append to its screen, `format` reads it. Enter echoes as a
+/// newline.
 fn fake_terminal(server: &MockServer) -> Arc<Mutex<String>> {
     let screen = Arc::new(Mutex::new(String::from("$ ")));
     let s = screen.clone();
@@ -96,6 +97,19 @@ fn fake_terminal(server: &MockServer) -> Arc<Mutex<String>> {
         let mut screen = s.lock().unwrap();
         screen.push_str(&data);
         Ok(json!({"bytes_written": data.len()}))
+    });
+    let s = screen.clone();
+    server.on("com.superlogical.terminal.input", move |p| {
+        let mut screen = s.lock().unwrap();
+        let before = screen.len();
+        for part in p["args"]["parts"].as_array().unwrap() {
+            match (part["text"].as_str(), part["paste"].as_str(), part["key"].as_str()) {
+                (Some(text), None, None) | (None, Some(text), None) => screen.push_str(text),
+                (None, None, Some("enter")) => screen.push('\n'),
+                _ => panic!("unexpected input part {part}"),
+            }
+        }
+        Ok(json!({"bytes_written": screen.len() - before}))
     });
     let s = screen.clone();
     server.on("com.superlogical.terminal.format", move |_| Ok(json!({"content": s.lock().unwrap().clone()})));
@@ -123,6 +137,38 @@ async fn wait_for_line_ignores_the_typed_command() {
     mock.push("done\r\n");
     let text = tokio::time::timeout(T, waiter).await.unwrap().unwrap().unwrap();
     assert!(text.ends_with("done\n$ "));
+    common::assert_requests_valid(&server);
+}
+
+#[tokio::test]
+async fn input_helpers_send_their_parts_in_one_call() {
+    let server = MockServer::start().await;
+    let parts = Arc::new(Mutex::new(Vec::new()));
+    let seen = parts.clone();
+    server.on("com.superlogical.terminal.input", move |p| {
+        seen.lock().unwrap().push(p["args"]["parts"].clone());
+        Ok(json!({"bytes_written": 1}))
+    });
+    let client = server.client().await.unwrap();
+    let term = Terminal::new(client, BlockRef::new("session:1", "block:1"));
+
+    term.send_line("ls").await.unwrap();
+    term.submit("fix the\ntests").await.unwrap();
+    term.paste("a\nb").await.unwrap();
+    term.interrupt().await.unwrap();
+    let written = term.input([InputPart::key("ctrl+u"), InputPart::text("make")]).await.unwrap();
+    assert_eq!(written, 1);
+
+    assert_eq!(
+        *parts.lock().unwrap(),
+        vec![
+            json!([{"text": "ls"}, {"key": "enter"}]),
+            json!([{"paste": "fix the\ntests"}, {"key": "enter"}]),
+            json!([{"paste": "a\nb"}]),
+            json!([{"key": "ctrl+c"}]),
+            json!([{"key": "ctrl+u"}, {"text": "make"}]),
+        ]
+    );
     common::assert_requests_valid(&server);
 }
 

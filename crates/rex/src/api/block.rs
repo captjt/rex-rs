@@ -18,8 +18,8 @@
 /// # Notes
 ///
 /// - Send exactly one of `block_id` and `window_id`. If you send both, or neither, the call fails with `bad_request`.
-/// - The server sends `block_closed` when the block closes. If it was the last block in its window, the window closes too and the server sends `window_closed`.
-/// - If `undoable` is true and the caller is a client attached to the session, the server instead keeps the block running, out of every window, for about a minute, so that `client.undo_close` can put it back. The view changes at once, and `block_closed` arrives only once the block is freed. A block that is in no window, or is still starting, closes at once all the same.
+/// - The server sends `block_closed`, with `reason` set to `request`, when the block closes. If it was the last block in its window, the window closes too and the server sends `window_closed`.
+/// - If `undoable_for_secs` is above zero and the caller is a client attached to the session, the server instead keeps the block running, out of every window, for that many seconds, 600 at most, so that `client.undo_close` can put it back. The view changes at once, and `block_closed` arrives only once the block is freed. A block that is in no window, or is still starting, closes at once all the same.
 /// - If `keep_last` is true and the block is the only one left in its window, counting blocks in floating layers, the call fails with `bad_request` and closes nothing.
 /// - If the block's creator is still placing it, the call returns at once and the block closes when placement finishes.
 /// - On one connection, `block.close` waits for earlier requests that can change focus, such as `session.new_split` and `session.focus_block`, to finish. A close by `window_id` therefore closes the block those requests left focused.
@@ -46,9 +46,9 @@ pub struct Close {
     /// If true, fail rather than close the only block left in a window, counting floating layers. Ignored for detached blocks.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub keep_last: Option<bool>,
-    /// If true, hold the block for about a minute so that the calling client can bring it back with client.undo_close. Send it when a person closed the block. It only has an effect for a client attached to the session, and for a block that is in a window and has started.
+    /// How many seconds to hold the block so that the calling client can bring it back with client.undo_close. Send it when a person closed the block. Zero, or leaving it out, closes at once. The server holds for at most 600 seconds, however many are asked for. It only has an effect for a client attached to the session, and for a block that is in a window and has started.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub undoable: Option<bool>,
+    pub undoable_for_secs: Option<i64>,
 }
 /// Send an input event, such as a key press or a paste, to a block.
 ///
@@ -59,6 +59,7 @@ pub struct Close {
 /// # Notes
 ///
 /// - A client may send only `key`, `paste`, `mouse`, `wheel`, and `focus` events. Every other event type is sent only by the server. A `paste` event's `payload` is `{"text": "..."}`, and a `focus` event's `payload` is `{"action": "in"}` or `{"action": "out"}`.
+/// - Whether a paste submits depends on the program. If the program has turned on bracketed paste, the text arrives wrapped in markers and its newlines stay part of the text. Otherwise each newline becomes a carriage return, which submits the line. To paste and submit in one step that works either way, call the terminal's `input` method through `block.method` with the args `{"parts": [{"paste": "echo hello"}, {"key": "enter"}]}`. A paste event followed by a key event takes two calls, and other input can land between them.
 /// - The event goes straight to the block, so Lua key bindings never see it. To give key bindings the first chance at a key, use `client.key` instead.
 /// - On one connection, `block.event` calls run one at a time, in order with `client.key`, so the block receives events in the order you send them.
 /// - The call returns once the block has received the event, which may be before the block has finished acting on it.
@@ -74,7 +75,7 @@ pub struct Close {
 ///   "event": {
 ///     "type": "paste",
 ///     "payload": {
-///       "text": "echo hello\n"
+///       "text": "echo hello"
 ///     }
 ///   }
 /// }

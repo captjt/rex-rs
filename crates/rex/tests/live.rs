@@ -6,12 +6,20 @@
 //!
 //! Each test creates its own session, labeled `rex-rs-live-…`, and destroys it at the end. The
 //! server is found the way the `rex` CLI finds it (`REX_SERVER`, then the default socket).
+//!
+//! The server may run on another machine, such as in a container: the tests move files and bytes
+//! only through the server. They type into the user's shell, which needs to be a POSIX shell
+//! (sh, bash or zsh), and work in temporary directories they make on the server's machine and
+//! remove.
 
 use rex::api::{self, events::ServerEvent, events::SessionEvent, terminal as t};
-use rex::files::{Fs, TarSummary};
+use rex::data::{TerminalChunk, TerminalStream};
+use rex::dnd::Cell;
+use rex::files::{FileBrowser, Fs, Select, TarSummary};
 use rex::layout::Layout;
+use rex::open::{Item, Viewer};
 use rex::tunnel::{self, Listen, Target};
-use rex::{BlockRef, Client, Terminal};
+use rex::{BlockRef, Client, InputPart, Terminal};
 use std::future::Future;
 use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -108,10 +116,33 @@ async fn read_only_methods_decode_into_generated_types() {
 #[tokio::test]
 async fn calls_naming_an_unattached_session_conflict() {
     live_test!();
-    with_session(Layout::shell(), |_, session_id, _| async move {
+    // The rule MockServer::require_attach follows.
+    with_session(Layout::shell(), |_, session_id, blocks| async move {
         let other = connect().await;
-        let err = other.call(api::session::View { session_id }).await.unwrap_err();
-        assert_eq!(err.code(), Some(&rex::ErrorCode::Conflict), "{err}");
+        let conflicts = |err: rex::Error| assert_eq!(err.code(), Some(&rex::ErrorCode::Conflict), "{err}");
+        conflicts(other.call(api::session::View { session_id: session_id.clone() }).await.unwrap_err());
+        let window = api::session::NewWindow {
+            session_id: session_id.clone(),
+            window_label: None,
+            layout: Layout::shell(),
+            focus: Some(false),
+            idempotency_key: None,
+        };
+        conflicts(other.call(window).await.unwrap_err());
+
+        // attach_all lets a connection use the session, but not open data connections to its
+        // blocks or own them.
+        other.call(api::session::AttachAll { event_scope: "session".into() }).await.unwrap();
+        other.call(api::session::View { session_id: session_id.clone() }).await.unwrap();
+        let block = BlockRef::new(&session_id, &blocks[0]);
+        conflicts(TerminalStream::open(&other, &block).await.unwrap_err());
+        let own = api::session::OwnBlock {
+            session_id: session_id.clone(),
+            block_ids: vec![Some(blocks[0].clone())],
+            mode: None,
+        };
+        let err = other.call(own).await.unwrap_err();
+        assert_eq!(err.code(), Some(&rex::ErrorCode::BadRequest), "{err}");
     })
     .await;
 }
@@ -134,6 +165,222 @@ async fn terminals_run_commands_and_report_exits() {
 
         let job = Terminal::new(client.clone(), BlockRef::new(&session_id, &blocks[1]));
         assert_eq!(job.wait_for_exit(T).await.unwrap(), 7);
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn terminal_input_interrupts_and_submits() {
+    live_test!();
+    with_session(Layout::shell(), |client, session_id, blocks| async move {
+        let shell = Terminal::new(client.clone(), BlockRef::new(&session_id, &blocks[0]));
+        shell.wait_for(T, |s| !s.trim().is_empty()).await.unwrap();
+        // If Ctrl-C didn't reach the sleep, the echo would wait past the timeout.
+        shell.send_line("sleep 60").await.unwrap();
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        shell.interrupt().await.unwrap();
+        shell.submit("echo submitted-$((6 * 7))").await.unwrap();
+        shell.wait_for_line("submitted-42", T).await.unwrap();
+    })
+    .await;
+}
+
+/// Reads a stream until its output contains `needle`.
+async fn read_until(stream: &mut TerminalStream, needle: &str) {
+    let mut drawn = Vec::new();
+    tokio::time::timeout(T, async {
+        while !String::from_utf8_lossy(&drawn).contains(needle) {
+            match stream.next().await.unwrap() {
+                Some(TerminalChunk::Output(bytes)) => drawn.extend_from_slice(&bytes),
+                Some(_) => {}
+                None => panic!("the stream ended before showing {needle:?}"),
+            }
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("the stream didn't show {needle:?}"));
+}
+
+/// Makes a temporary directory on the server's machine, which may not be this one, as when the
+/// server runs in a container: types into `term`'s shell to cd into a new directory, run `setup`
+/// there, and print the directory's path. Returns the path.
+async fn make_server_dir(term: &Terminal, setup: &str) -> String {
+    term.wait_for(T, |s| !s.trim().is_empty()).await.unwrap();
+    term.send_line(format!(
+        r#"d="$(mktemp -d "${{TMPDIR:-/tmp}}/rex-rs-live.XXXXXX")" && cd "$d" && {setup} && echo "dir=$d""#
+    ))
+    .await
+    .unwrap();
+    let screen = term.wait_for(T, |s| s.lines().any(|l| l.trim().starts_with("dir=/"))).await.unwrap();
+    let dir = screen.lines().find_map(|l| l.trim().strip_prefix("dir=")).unwrap().to_owned();
+    assert!(dir.rsplit('/').next().unwrap().starts_with("rex-rs-live."), "{dir}");
+    dir
+}
+
+/// Removes exactly what a test made in a directory from [`make_server_dir`]: its files, then its
+/// subdirectories and itself. `rm` and `rmdir` go past any alias that would ask first, and the
+/// shell settles first, because some shells drop a line typed while they redraw their prompt.
+async fn remove_server_dir(term: &Terminal, dir: &str, files: &[&str], subdirs: &[&str]) {
+    term.wait_for_quiet(Duration::from_millis(500), T).await.unwrap();
+    let files: Vec<String> = files.iter().map(|f| format!("'{dir}/{f}'")).collect();
+    let mut dirs: Vec<String> = subdirs.iter().map(|d| format!("'{dir}/{d}'")).collect();
+    dirs.push(format!("'{dir}'"));
+    let (files, dirs) = (files.join(" "), dirs.join(" "));
+    term.send_line(format!("cd / && command rm -f -- {files} && command rmdir -- {dirs} && echo cleaned-up"))
+        .await
+        .unwrap();
+    term.wait_for_line("cleaned-up", T).await.unwrap();
+}
+
+#[tokio::test]
+async fn files_open_in_viewers_drawn_as_terminals() {
+    live_test!();
+    with_session(Layout::shell(), |client, session_id, blocks| async move {
+        let term = Terminal::new(client.clone(), BlockRef::new(&session_id, &blocks[0]));
+        let dir =
+            make_server_dir(&term, r"printf 'viewer-live-42\n' > note.txt && printf 'another\n' > other.txt").await;
+        let mut events = client.events();
+
+        let opened = client.open_items(&session_id, [Item::file(format!("{dir}/note.txt"))]).send().await.unwrap();
+        assert!(opened.is_viewer(), "{opened:?}");
+        assert_eq!(opened.mime, "text/plain");
+
+        // block_created names the creator and flavor, and says to draw the block as a terminal.
+        let (sid, id) = (session_id.clone(), opened.block.block_id.clone());
+        let created = events
+            .wait_for_timeout(T, |e| match &e.event {
+                ServerEvent::Session(env) if env.session_id == sid => match &env.event {
+                    SessionEvent::BlockCreated(b) if b.block_id == id => Some(b.clone()),
+                    _ => None,
+                },
+                _ => None,
+            })
+            .await
+            .unwrap();
+        assert_eq!(created.creator_name.as_deref(), Some("com.superlogical.viewer"));
+        assert_eq!(created.flavor.as_deref(), Some("com.superlogical.viewer.file"));
+        assert_eq!(created.ui, ["terminal"]);
+        let info = client.block_info(&opened.block).await.unwrap();
+        assert!(info.draws_as_terminal() && info.accepts_drop("file"), "{info:?}");
+        client.wait_until_available(&opened.block, T).await.unwrap();
+
+        // The viewer serves the terminal stream, and a terminal's methods under its own name,
+        // which a handle that doesn't know the creator finds.
+        let viewer = Viewer::new(client.clone(), opened.block);
+        read_until(&mut viewer.stream().await.unwrap(), "viewer-live-42").await;
+        let screen = Terminal::new(client.clone(), viewer.block().clone());
+        screen.wait_for_text("viewer-live-42", T).await.unwrap();
+        assert!(screen.call(t::Size {}).await.unwrap().columns > 0);
+        assert!(viewer.show([Item::file(format!("{dir}/other.txt"))], 0).await.unwrap());
+        viewer.terminal().wait_for_text("another", T).await.unwrap();
+
+        // A file browser and a microphone, whose results decode whether or not the machine has
+        // the microphone driver.
+        let browser = FileBrowser::open(&client, &session_id, Some(&dir)).await.unwrap();
+        browser.selected().await.unwrap();
+        let mic = client.new_block(&session_id, api::audio::MicrophoneOptions {}).label("mic").create().await.unwrap();
+        assert_eq!(client.call_block(&mic, api::audio::Status {}).await.unwrap().flavor, "microphone");
+
+        // The session's view and block list decode with the new blocks in them.
+        client.call(api::session::View { session_id: session_id.clone() }).await.unwrap();
+        let listed = client.call(api::session::ListBlocks { session_id: session_id.clone() }).await.unwrap();
+        assert_eq!(listed.blocks.len(), 4, "{listed:?}");
+        remove_server_dir(&term, &dir, &["note.txt", "other.txt"], &[]).await;
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn file_browsers_move_filter_and_rename() {
+    live_test!();
+    with_session(Layout::shell(), |client, session_id, blocks| async move {
+        let shell = Terminal::new(client.clone(), BlockRef::new(&session_id, &blocks[0]));
+        let setup = "mkdir sub && touch sub/inner.txt alpha.txt beta.txt .dotted";
+        let dir = make_server_dir(&shell, setup).await;
+        let browser = FileBrowser::open(&client, &session_id, Some(&dir)).await.unwrap();
+        // Nothing has opened the browser's stream, so it isn't running yet.
+        let err = browser.select(Select::Last).await.unwrap_err();
+        assert_eq!(err.code(), Some(&rex::ErrorCode::Conflict), "{err}");
+
+        let _running = browser.stream().await.unwrap();
+        let screen = browser.terminal();
+        screen.wait_for_text("beta.txt", T).await.unwrap();
+        let selected = || async { browser.selected().await.unwrap().map(|i| i.name) };
+        browser.select(Select::Last).await.unwrap();
+        assert_eq!(selected().await.as_deref(), Some("beta.txt"));
+        browser.select(Select::Previous).await.unwrap();
+        assert_eq!(selected().await.as_deref(), Some("alpha.txt"));
+
+        browser.filter("BETA").await.unwrap();
+        screen.wait_for(T, |s| s.contains("beta.txt") && !s.contains("alpha.txt")).await.unwrap();
+        browser.clear_filter().await.unwrap();
+        browser.toggle_hidden().await.unwrap();
+        screen.wait_for(T, |s| s.contains("alpha.txt") && s.contains(".dotted")).await.unwrap();
+
+        browser.rename(Some("beta.txt"), "gamma.txt").await.unwrap();
+        screen.wait_for_text("Renamed beta.txt to gamma.txt", T).await.unwrap();
+        // A taken name is reported on the browser's screen, and replaces nothing.
+        browser.rename(Some("gamma.txt"), "alpha.txt").await.unwrap();
+        screen.wait_for_text("Could not rename", T).await.unwrap();
+
+        browser.go_to("sub").await.unwrap();
+        screen.wait_for_text("inner.txt", T).await.unwrap();
+        browser.go_parent().await.unwrap();
+        screen.wait_for_text("gamma.txt", T).await.unwrap();
+        assert_eq!(selected().await.as_deref(), Some("sub"));
+        // The same through the keys a person would press.
+        screen.press("enter").await.unwrap();
+        screen.wait_for_text("inner.txt", T).await.unwrap();
+
+        let shortcuts = browser.shortcuts().await.unwrap();
+        assert!(shortcuts.iter().any(|s| s.method == "go_parent" && !s.keys.is_empty()), "{shortcuts:?}");
+        browser.close().await.unwrap();
+        remove_server_dir(&shell, &dir, &["sub/inner.txt", "alpha.txt", "gamma.txt", ".dotted"], &["sub"]).await;
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn files_drag_from_a_browser_into_a_terminal() {
+    live_test!();
+    with_session(Layout::shell(), |client, session_id, blocks| async move {
+        // A file to drag in files/, and the shell in work/.
+        let shell = Terminal::new(client.clone(), BlockRef::new(&session_id, &blocks[0]));
+        let setup = r"mkdir files work && printf 'dragged-live-42\n' > files/dragged.txt && cd work";
+        let base = make_server_dir(&shell, setup).await;
+        let browser = FileBrowser::open(&client, &session_id, Some(&format!("{base}/files"))).await.unwrap();
+        // The browser draws, and so has something to drag, once its stream is open.
+        let mut stream = browser.stream().await.unwrap();
+        read_until(&mut stream, "dragged.txt").await;
+        let drag_file = || async {
+            for y in 0..8 {
+                let drag = browser.drag(Cell { x: 4, y }).await.unwrap();
+                if drag.items().first().and_then(|i| i.name.as_deref()) == Some("dragged.txt") {
+                    return drag;
+                }
+            }
+            panic!("no row of the browser drags dragged.txt");
+        };
+
+        // On one machine the terminal gets the path, and types it.
+        let dropped = drag_file().await.drop_on(&client, shell.block(), None).await.unwrap();
+        assert_eq!(dropped.sent, 0);
+        shell.wait_for_text("files/dragged.txt", T).await.unwrap();
+        shell.interrupt().await.unwrap();
+
+        // Copying sends the file itself, which the terminal unpacks in its working directory.
+        let copied = drag_file().await.copy_content().drop_on(&client, shell.block(), None).await.unwrap();
+        assert_eq!(copied.sent, 1);
+        tokio::time::timeout(T, async {
+            while shell.download("dragged.txt").await.map(|d| d.data).ok().as_deref() != Some(b"dragged-live-42\n") {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+        })
+        .await
+        .expect("the copy lands in the terminal's working directory");
+        shell.interrupt().await.unwrap();
+        browser.close().await.unwrap();
+        remove_server_dir(&shell, &base, &["work/dragged.txt", "files/dragged.txt"], &["work", "files"]).await;
     })
     .await;
 }
@@ -174,32 +421,32 @@ async fn events_follow_changes() {
 async fn files_move_both_ways() {
     live_test!();
     with_session(Layout::shell(), |client, session_id, blocks| async move {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("hello.txt");
-        let contents: Vec<u8> = (0..200_000u32).map(|i| (i % 251) as u8).collect();
-        std::fs::write(&path, &contents).unwrap();
-
         let term = Terminal::new(client.clone(), BlockRef::new(&session_id, &blocks[0]));
-        let got = term.download(path.to_str().unwrap()).await.unwrap();
+        let dir = make_server_dir(&term, "true").await;
+
+        // One file up through the terminal, which types the path it saved the file at, after a
+        // `cp ` typed first, so the shell copies it into the directory. Then back down.
+        let contents: Vec<u8> = (0..200_000u32).map(|i| (i % 251) as u8).collect();
+        term.input([InputPart::text("cp ")]).await.unwrap();
+        term.upload("hello.txt", &contents).await.unwrap();
+        term.wait_for_text("hello.txt", T).await.unwrap();
+        term.send_line(" . && echo copied-up").await.unwrap();
+        term.wait_for_line("copied-up", T).await.unwrap();
+        let got = term.download("hello.txt").await.unwrap();
         assert_eq!(got.data, contents);
         assert_eq!(got.info.name, "hello.txt");
 
-        // A tar of the directory through a filesystem block, then back into a new directory.
-        let fs = Fs::open(&client, &session_id, Some(dir.path().to_str().unwrap())).await.unwrap();
+        // A tar of it through a filesystem block, then back up under another name.
+        let fs = Fs::open(&client, &session_id, Some(&dir)).await.unwrap();
         let (info, tar) = fs.download_tar(&["hello.txt"], false).await.unwrap();
         assert_eq!(info.roots, 1);
         assert!(tar.windows(contents.len().min(1000)).any(|w| w == &contents[..1000]));
-        let dest = dir.path().join("copy");
-        std::fs::create_dir(&dest).unwrap();
-        fs.upload_tar(
-            Some(dest.to_str().unwrap()),
-            &tar,
-            TarSummary { roots: 1, entries: 1, size: contents.len() as u64 },
-        )
-        .await
-        .unwrap();
-        assert_eq!(std::fs::read(dest.join("hello.txt")).unwrap(), contents);
+        fs.upload_tar(Some("copy"), &tar, TarSummary { roots: 1, entries: 1, size: contents.len() as u64 })
+            .await
+            .unwrap();
+        assert_eq!(term.download("copy").await.unwrap().data, contents);
         fs.close().await.unwrap();
+        remove_server_dir(&term, &dir, &["hello.txt", "copy"], &[]).await;
     })
     .await;
 }
@@ -236,27 +483,28 @@ async fn round_trip(addr: std::net::SocketAddr, payload: &[u8]) -> Vec<u8> {
 async fn tunnels_forward_both_ways() {
     live_test!();
     with_session(Layout::shell(), |client, session_id, _| async move {
+        // A remote forward listens on the server's loopback and connects back to an echo server
+        // here; a local forward listens here and dials that listener from the server's side. A
+        // round trip crosses both, and never needs the server to share this machine's network.
         let echo = echo_server().await;
         let payload: Vec<u8> = (0..300_000u32).map(|i| (i % 7) as u8).collect();
         let want = [b"echo:".as_slice(), &payload].concat();
-
-        let local = tunnel::forward_local(
-            &client,
-            &session_id,
-            "127.0.0.1:0".parse().unwrap(),
-            Target::Tcp { host: "127.0.0.1".into(), port: echo.port() },
-        )
-        .await
-        .unwrap();
-        assert_eq!(round_trip(local.local_addr().unwrap(), &payload).await, want);
-        local.close().await.unwrap();
 
         let remote =
             tunnel::forward_remote(&client, &session_id, Listen::Tcp { address: "127.0.0.1".into(), port: 0 }, echo)
                 .await
                 .unwrap();
-        let addr: std::net::SocketAddr = remote.remote_address().unwrap().parse().unwrap();
-        assert_eq!(round_trip(addr, &payload).await, want);
+        let on_server: std::net::SocketAddr = remote.remote_address().unwrap().parse().unwrap();
+        let local = tunnel::forward_local(
+            &client,
+            &session_id,
+            "127.0.0.1:0".parse().unwrap(),
+            Target::Tcp { host: "127.0.0.1".into(), port: on_server.port() },
+        )
+        .await
+        .unwrap();
+        assert_eq!(round_trip(local.local_addr().unwrap(), &payload).await, want);
+        local.close().await.unwrap();
         remote.close().await.unwrap();
     })
     .await;

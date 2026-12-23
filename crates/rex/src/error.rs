@@ -17,6 +17,7 @@ crate::wire::string_enum! {
         TooLarge => "too_large",
         RevisionTooLow => "revision_too_low",
         Timeout => "timeout",
+        BlockUnavailable => "block_unavailable",
         Internal => "internal",
     }
 }

@@ -151,7 +151,7 @@ pub struct Key {
 ///
 /// - Bindings stack in layers, from bottom to top: your `defaults`, then the account's configuration file, then the scripts this client loaded with `client.set_script`, then your `overrides`.
 /// - A layer's `name` becomes the `source` of its bindings and of warnings about it. If a name is empty, contains a colon, or is used by another layer in either list, the call fails with `bad_request`.
-/// - The keymap is always the calling client's, so a request that includes `client_id` fails with `bad_request`. So does a top-level `bindings` list, which older servers accepted. Send those bindings as a layer in `defaults` instead.
+/// - The keymap is always the calling client's. `client_id` is optional, but if present it must name the calling client, or the call fails with `bad_request`. A top-level `bindings` list, which older servers accepted, also fails with `bad_request`. Send those bindings as a layer in `defaults` instead.
 /// - A key sequence such as ctrl+b followed by c is `["ctrl+b", "c"]` in `keys`. The configuration file writes it as `ctrl+b>c`, but the result always lists the keys separately. The server doesn't split an element such as `ctrl+b>c`. It treats it as a key it can't read.
 /// - Keys the server can read come back in their standard spelling. `cmd+d` and `cmd+[KeyD]` are still different keys: the first follows the keyboard layout and the second names a physical key.
 /// - A key spelling the server can't read is kept as written, in either list, so a newer client keeps its keys. Only a removal with the same spelling can take it off. A sequence with any such key is kept the same way.
@@ -347,7 +347,7 @@ pub struct Reply {
 ///
 /// # Notes
 ///
-/// - The label always belongs to the client that sends the request. A request that includes `client_id` fails with `bad_request`.
+/// - The label always belongs to the client that sends the request. `client_id` is optional, but if present it must name that client, or the call fails with `bad_request`.
 /// - The server removes whitespace from both ends of `label` before it checks the label, so a label of only spaces removes the current one.
 /// - A label longer than 64 bytes, or one that isn't valid UTF-8 or contains a control character, fails with `bad_request`. The message says which rule it breaks.
 /// - Labels don't have to be unique. Two clients with the same label are told apart by their IDs.
@@ -371,7 +371,7 @@ pub struct SetLabel {
 ///
 /// # Notes
 ///
-/// - The scripts belong to this client and apply in every session it's attached to. A request that includes `session_id` or `client_id` fails with `bad_request`.
+/// - The scripts belong to this client and apply in every session it's attached to. A request that includes `session_id` fails with `bad_request`. `client_id` is optional, but if present it must name the calling client, or the call fails with `bad_request`.
 /// - If a script has a syntax error, raises an error, or runs longer than 5 seconds while it loads, the call fails with `bad_request`. The scripts loaded before keep running.
 /// - To see every key and key sequence the scripts bound to a function, call `client.keymap`. It reports each one as a binding for `client.key.forward`.
 /// - The keys that reach the scripts are fixed when they load. A function that a script binds later, while it runs, receives a key only if a function was already bound to that key or sequence when the scripts loaded.
@@ -405,13 +405,13 @@ pub struct SetScript {
 /// # Notes
 ///
 /// - The call reopens the caller's newest close that can still be undone, in whichever session it was. Each client has one history of closes for the whole server, and calling again reopens the one before. There is no redo.
-/// - A close can be undone only if it asked to be, with `undoable` set to true. `block.close`, `session.close_window`, and `session.destroy` take it. Send it when a person closed something. A close without it can't be undone.
-/// - When an attached client closes a block with `block.close`, or a window with `session.close_window`, and sends `undoable`, the server keeps the blocks running, out of every window, for about a minute, and sends `block_closed` only once it frees a block. Leaving the session frees the client's held blocks there at once.
-/// - When an attached client destroys a session with `session.destroy`, and sends `undoable`, the server keeps the whole session, hidden, for about a minute. Undoing that brings the session back at its place in the session list, with the same ID, as it was. A `session_created` event announces it, and a `session_moved` event follows unless it is last. No client is attached to it, the caller included, and its blocks have no owner: attach to it as to a new session. The closes the caller could have undone in the session before it destroyed it are still its to undo, by calling again. Another client's are freed.
+/// - A close can be undone only if it asked to be, with `undoable_for_secs` above zero. `block.close`, `session.close_window`, and `session.destroy` take it. Send it when a person closed something, with how many seconds they should be able to undo it for. The server holds for at most 600 seconds. A close without it can't be undone.
+/// - When an attached client closes a block with `block.close`, or a window with `session.close_window`, and sends `undoable_for_secs`, the server keeps the blocks running, out of every window, for that long, and sends `block_closed` only once it frees a block. Leaving the session frees the client's held blocks there at once.
+/// - When an attached client destroys a session with `session.destroy`, and sends `undoable_for_secs`, the server keeps the whole session, hidden, for that long. Undoing that brings the session back at its place in the session list, with the same ID, as it was. A `session_created` event announces it, and a `session_moved` event follows unless it is last. No client is attached to it, the caller included, and its blocks have no owner: attach to it as to a new session. The closes the caller could have undone in the session before it destroyed it are still its to undo, by calling again. Another client's are freed.
 /// - The blocks come back where they were, with the same block, split, layer, and window IDs, owned by the caller. A closed window comes back at its place in the window order.
 /// - Focus moves to what came back, for every client attached to the session. A reopened block becomes its window's focused block, its window becomes the active window, and a zoom on another block there ends. A reopened window becomes the active window, with the focus and zoom it had. A session comes back with the active window and focus it was destroyed with. The answer names the session, window, and block, so the client can show them, and the place becomes the newest in the caller's focus history.
 /// - The close ended the blocks' data streams with `block_closed`. Open them again.
-/// - If there is nothing left to reopen, the call fails with `not_found`. A request that includes `client_id` fails with `bad_request`.
+/// - If there is nothing left to reopen, the call fails with `not_found`. `client_id` is optional, but if present it must name the calling client, or the call fails with `bad_request`.
 ///
 /// # Example arguments
 ///
@@ -787,7 +787,7 @@ pub mod keymap {
         pub generation: u64,
         /// The ID of the server process, as server.status reports it. A new value means the server restarted, so send your client.set_script scripts again.
         pub instance_id: String,
-        /// The SHA-256 of the configuration file and the modules it requires while it loads, in lowercase hexadecimal. Empty if there's no file or it couldn't be read.
+        /// Identifies the keymap the configuration produced in this load, as a SHA-256 in lowercase hexadecimal. A load that produces the same keymap has the same hash. Empty if there's no file.
         pub hash: String,
     }
 }

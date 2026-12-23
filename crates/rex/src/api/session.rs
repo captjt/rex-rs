@@ -142,7 +142,7 @@ pub struct CloseLayer {
 /// # Notes
 ///
 /// - The server closes every block in the window, which ends the programs running in them. The call returns once the blocks have closed.
-/// - If `undoable` is true and the caller is a client attached to the session, the server instead keeps the window's blocks running, out of every window, for about a minute, so that `client.undo_close` can put the window back. `block_closed` arrives for each block only once it is freed.
+/// - If `undoable_for_secs` is above zero and the caller is a client attached to the session, the server instead keeps the window's blocks running, out of every window, for that many seconds, 600 at most, so that `client.undo_close` can put the window back. `block_closed` arrives for each block only once it is freed.
 /// - If the window was active, the window after it becomes active, or the one before it if it was last.
 /// - If the session doesn't exist, the call fails with `session_not_found`. If `window_id` names a window that isn't in the session, it fails with `not_found`. A window leaves the session as soon as a close starts, so closing the same window twice also fails with `not_found`.
 /// - If `window_id` is left out and the session has no windows, the call fails with `conflict`.
@@ -162,9 +162,9 @@ pub struct CloseWindow {
     /// The window to close. Leave it out to close the active window. Every block in it closes too.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub window_id: Option<String>,
-    /// If true, hold the window's blocks for about a minute so that the calling client can bring the window back with client.undo_close. Send it when a person closed the window. It only has an effect for a client attached to the session.
+    /// How many seconds to hold the window's blocks so that the calling client can bring the window back with client.undo_close. Send it when a person closed the window. Zero, or leaving it out, closes at once. The server holds for at most 600 seconds, however many are asked for. It only has an effect for a client attached to the session.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub undoable: Option<bool>,
+    pub undoable_for_secs: Option<i64>,
 }
 /// Create a session, optionally with its first windows already in it.
 ///
@@ -246,7 +246,9 @@ pub struct DescribeBlock {
 ///
 /// - The server closes every window and block in the session. Closing a terminal hangs up the program running in it, as closing a terminal window does.
 /// - The call returns once the session has closed. `session_destroyed` is the last event about the session, though a `client_script_events_dropped` event for it can still follow.
-/// - If `undoable` is true, the caller is attached to the session with `session.attach` or `session.bootstrap`, and the session has a window, the server instead keeps the session for about a minute, hidden, with its blocks running, so that `client.undo_close` can bring it back. To every client it is destroyed all the same: every client is detached, `session_destroyed` goes out, and requests that name it fail with `session_not_found`. No `block_closed` events go out, then or when the server closes the session for good.
+/// - If `undoable_for_secs` is above zero, the caller is attached to the session with `session.attach` or `session.bootstrap`, and the session has a window, the server instead keeps the session for that many seconds, 600 at most, hidden, with its blocks running, so that `client.undo_close` can bring it back. To every client it is destroyed all the same: every client is detached, `session_destroyed` goes out, and requests that name it fail with `session_not_found`.
+/// - A session kept for undo sends no `block_closed` events, either when it is destroyed or later when the server closes it for good. `session_destroyed` is always the last event about a session, so a client that tracks blocks should treat it as the close of every block in the session.
+/// - If `client.undo_close` brings the session back, the server sends `session_created` for it but no `block_created` events. Call `session.list_blocks` or `session.attach` to learn its blocks.
 /// - The connection must be attached to the session, with `session.attach`, `session.bootstrap`, or `session.attach_all`, or the call fails with `conflict`.
 /// - If `session_id` names no session, the call fails with `session_not_found`.
 ///
@@ -261,9 +263,9 @@ pub struct DescribeBlock {
 pub struct Destroy {
     /// The session to destroy. Every block in it closes.
     pub session_id: String,
-    /// If true, hold the session for about a minute, hidden, so that the calling client can bring it back with client.undo_close. Send it when a person destroyed the session. It only has an effect for a client attached to the session, and for a session that has a window.
+    /// How many seconds to hold the session, hidden, so that the calling client can bring it back with client.undo_close. Send it when a person destroyed the session. Zero, or leaving it out, closes at once. The server holds for at most 600 seconds, however many are asked for. It only has an effect for a client attached to the session, and for a session that has a window.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub undoable: Option<bool>,
+    pub undoable_for_secs: Option<i64>,
 }
 /// Detach the connection from a session. The connection stays open and the session keeps running.
 ///
@@ -425,7 +427,9 @@ pub struct FocusBlock {
 ///
 /// # Notes
 ///
-/// - The search starts at the focused block of the active window. It covers every block in that window, floating layers included, by where each appears on screen. When two blocks are equally close, the one in front wins.
+/// - The search starts at the focused block of the active window. It covers every block in that window, floating layers included, by where each appears on screen.
+/// - Focus moves to the nearest block that borders the focused block on that side. A block that only meets it at a corner doesn't count. With floating layers, a block can lie that way without bordering the focused block. Focus moves to such a block only when no block borders that side.
+/// - When several blocks border that side, such as two blocks side by side above one wide block, the one the caller focused most recently wins. Moving down and back up returns to the block the caller started from, even if another user moved focus in between. The server keeps this history for each user. If the caller has focused none of those blocks, the one closest to the focused block's top-left corner wins. Between blocks that are still tied, the one in front wins.
 /// - If no block lies in `direction`, focus doesn't change and the call still succeeds. Moving focus ends a zoom as `session.focus_block` describes.
 /// - If the session doesn't exist, the call fails with `session_not_found`. If the session has no windows, it fails with `conflict`.
 ///
@@ -627,6 +631,7 @@ pub struct List {}
 ///
 /// - Treat a `placement` you don't recognize like `detached`. The block exists and you can call its methods, but don't assume where it is shown.
 /// - Blocks are sorted by `block_id`.
+/// - A placed block has a `window_id`, the window it is in, and a `layer_id`, the layer that holds it. A pane of the window's own layout is in the window's tiled layer. Pass `layer_id` to `session.set_layer_state` to hide or show a floating pane. A detached block has neither. Older servers leave `layer_id` out.
 /// - To see where each block sits in its window and which one has focus, call `session.view`.
 ///
 /// # Example arguments
@@ -831,6 +836,9 @@ pub struct NewBlock {
     /// The block's label, up to 128 characters. Defaults to the flavor's short name, such as shell.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub label: Option<String>,
+    /// The host to run the block on, as the ID of a record from hosts.list, such as host:<uuid>. Leave it out to run the block on this server. The block appears in this session, and the host's server runs it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub host: Option<String>,
     /// A key of up to 128 bytes, chosen by the caller, that makes the call safe to retry. A call that repeats the key of an earlier successful call to the same method by the same principal, a short time later, creates nothing and returns the earlier response.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub idempotency_key: Option<String>,
@@ -1002,6 +1010,59 @@ pub struct NewWindow {
     /// Whether to make the new window the active window. Defaults to true. A session with no active window always makes the new one active.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub focus: Option<bool>,
+    /// A key of up to 128 bytes, chosen by the caller, that makes the call safe to retry. A call that repeats the key of an earlier successful call to the same method by the same principal, a short time later, creates nothing and returns the earlier response.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub idempotency_key: Option<String>,
+}
+/// Open files or directories in a new block beside another. The server chooses the block by their type.
+///
+/// Calls `session.open_items`. The result is [`open_items::Output`].
+///
+/// # Notes
+///
+/// - The server finds the type of the item at `index` from its name and content. It then tries the flavors whose `open` in block_creator.list matches that type, with the closest match first, until a block accepts the items.
+/// - The new block goes on the right of the opener if the opener's pane is wider than it is tall in pixels, and below it otherwise. Each block gets half of the pane, and the new block gets focus. Set `direction` to choose the side.
+/// - The server closes a block that doesn't accept the items. Until then, the block appears in session.list_blocks, but never in a window. Clients receive block_created and block_closed events for it.
+/// - The call can take several seconds, and later requests on the same connection don't wait for it. Wait for the response before you use the new block.
+/// - If the client disconnects before the new block is in a window, the server closes the block.
+/// - A block can call this method for its own session. It leaves out `session_id`, `opener`, and `host_id`. The block is always the opener, so naming another block fails with `bad_request`.
+/// - If the calling client is attached to the session, it owns the new block. If a block makes the call, the new block starts with the calling block's owner.
+/// - If the session doesn't exist, the call fails with `session_not_found`. If `items` is empty or too long, `index` is outside it, or the item at `index` isn't a file or directory with an absolute path, it fails with `bad_request`.
+/// - If the item at `index` doesn't exist, the opener isn't in any window, or no creator offers the flavor in `with`, it fails with `not_found`. If the item can't be read, or the session has no windows, it fails with `conflict`.
+/// - If nothing opens the item's type, the flavor in `with` opens nothing, or an item is on another machine, it fails with `not_supported`.
+/// - If no block accepts the items and at least one refuses them, the call fails with `refused` and the first refusal's message. If none refuses them but one fails or takes too long, the call fails with `conflict`.
+///
+/// # Example arguments
+///
+/// ```json
+/// {
+///   "session_id": "session:<uuid>",
+///   "opener": "block:01234567-89ab-cdef-0123-456789abcde1",
+///   "items": [
+///     {"kind": "file", "name": "report.csv", "path": "/home/m/report.csv", "size": 48211}
+///   ],
+///   "index": 0
+/// }
+/// ```
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, Default)]
+pub struct OpenItems {
+    /// The session to act on.
+    pub session_id: String,
+    /// The items to show, in order, from 1 to 4096 of them. A block that shows one item at a time gets only the one at index.
+    #[serde(default, deserialize_with = "crate::wire::null_as_default")]
+    pub items: Vec<crate::api::session::open_items::Item>,
+    /// The position in items of the item to show first, counting from 0. Defaults to 0. Its type decides which block opens the items.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub index: Option<i64>,
+    /// The block whose pane is split to make room for the new block. It must be in a window. Defaults to the focused block in the active window. A block that makes the call is always the opener, so it leaves this out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub opener: Option<String>,
+    /// The flavor to open the items with, such as com.example.table.grid. Only this flavor is tried, even if it does not claim the type. It must list open in block_creator.list. Leave it out to let the server choose.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub with: Option<String>,
+    /// How to divide the opener's pane: 'horizontal' puts the new block on the right, and 'vertical' puts it below. Leave it out to divide the longer side of the pane, measured in pixels.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub direction: Option<crate::api::types::Direction>,
     /// A key of up to 128 bytes, chosen by the caller, that makes the call safe to retry. A call that repeats the key of an earlier successful call to the same method by the same principal, a short time later, creates nothing and returns the earlier response.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub idempotency_key: Option<String>,
@@ -1316,7 +1377,7 @@ pub struct SwapBlocks {
 /// # Notes
 ///
 /// - The window keeps its ID, label, layout, focused block and zoom, and its blocks keep their IDs and go on running. A terminal keeps its program and its scrollback.
-/// - The session the window leaves sends `window_closed` and a `block_closed` for each block, as if the window had closed. The destination sends a `block_created` for each block and then `window_created`. A client that is attached to both sees the same IDs close in one and open in the other.
+/// - The session the window leaves sends `window_closed` and a `block_closed` for each block, with `reason` set to `request`, as if the window had closed. The destination sends a `block_created` for each block and then `window_created`. A client that is attached to both sees the same IDs close in one and open in the other.
 /// - Streams opened on the window's blocks through the session it left end. Open them again through the destination session.
 /// - The calling client becomes the owner of the blocks if it is attached to the destination session. Otherwise they have no owner until a client claims them.
 /// - A program already running in a terminal keeps the `REX_SESSION` value it started with, which names the session the window left.
@@ -1565,6 +1626,11 @@ impl crate::method::Method for NewWindow {
     const NAME: &'static str = "session.new_window";
     const ORDERED: bool = true;
     type Output = new_window::Output;
+}
+impl crate::method::Method for OpenItems {
+    const NAME: &'static str = "session.open_items";
+    const ORDERED: bool = false;
+    type Output = open_items::Output;
 }
 impl crate::method::Method for OwnBlock {
     const NAME: &'static str = "session.own_block";
@@ -1938,6 +2004,7 @@ pub mod describe_block {
     ///     "host_id": "0e9d6c1f-4a3b-4a52-9c85-2f6d3f6f2f10",
     ///     "placement": "placed",
     ///     "window_id": "window:<uuid>",
+    ///     "layer_id": "layer:<uuid>",
     ///     "owner": "client:<uuid>"
     ///   },
     ///   "api": {
@@ -1989,9 +2056,35 @@ pub mod describe_block {
         /// The window the block is in. Left out when the block is detached.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub window_id: Option<String>,
+        /// The layer the block is in, as session.view and session.set_layer_state name it. Left out when the block is detached.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub layer_id: Option<String>,
+        /// The host the block runs on, as the ID of a record from hosts.list, such as host:<uuid>. It is the host the block was created with. Left out when the block runs on this server.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub host: Option<String>,
         /// The client that owns the block. Left out when the block has no owner.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub owner: Option<String>,
+        /// Why the block can't take calls or input right now, as in session.view. Left out when the block is available.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub availability: Option<crate::api::types::Availability>,
+        /// The kinds of user interface the block presents, in the order it prefers them. 'terminal' means the block serves the terminal data stream and the methods and events a terminal renderer uses, so draw it as a terminal. More kinds may come later: skip a kind you don't know and use the first one you do. Left out when the block presents none. A server that predates this member never sends it. With such a server, decide by creator_name as before. A block may list different kinds after block_availability_changed says it is available again, so read it again then.
+        #[serde(
+            default,
+            deserialize_with = "crate::wire::null_as_default",
+            skip_serializing_if = "Vec::is_empty"
+        )]
+        pub ui: Vec<String>,
+        /// True if items can be dragged out of the block, as in session.view.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub drag: Option<bool>,
+        /// What the block accepts when items are dropped on it, as in session.view.
+        #[serde(
+            default,
+            deserialize_with = "crate::wire::null_as_default",
+            skip_serializing_if = "Vec::is_empty"
+        )]
+        pub drop: Vec<String>,
     }
 }
 /// Types for [`super::Destroy`] (`session.destroy`).
@@ -2240,6 +2333,7 @@ pub mod list_blocks {
     ///       "host_id": "0e9d6c1f-4a3b-4a52-9c85-2f6d3f6f2f10",
     ///       "placement": "placed",
     ///       "window_id": "window:<uuid>",
+    ///       "layer_id": "layer:<uuid>",
     ///       "owner": "client:<uuid>"
     ///     },
     ///     {
@@ -2281,9 +2375,35 @@ pub mod list_blocks {
         /// The window the block is in. Left out when the block is detached.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub window_id: Option<String>,
+        /// The layer the block is in, as session.view and session.set_layer_state name it. Left out when the block is detached.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub layer_id: Option<String>,
+        /// The host the block runs on, as the ID of a record from hosts.list, such as host:<uuid>. It is the host the block was created with. Left out when the block runs on this server.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub host: Option<String>,
         /// The client that owns the block. Left out when the block has no owner.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub owner: Option<String>,
+        /// Why the block can't take calls or input right now, as in session.view. Left out when the block is available.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub availability: Option<crate::api::types::Availability>,
+        /// The kinds of user interface the block presents, in the order it prefers them. 'terminal' means the block serves the terminal data stream and the methods and events a terminal renderer uses, so draw it as a terminal. More kinds may come later: skip a kind you don't know and use the first one you do. Left out when the block presents none. A server that predates this member never sends it. With such a server, decide by creator_name as before. A block may list different kinds after block_availability_changed says it is available again, so read it again then.
+        #[serde(
+            default,
+            deserialize_with = "crate::wire::null_as_default",
+            skip_serializing_if = "Vec::is_empty"
+        )]
+        pub ui: Vec<String>,
+        /// True if items can be dragged out of the block, as in session.view.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub drag: Option<bool>,
+        /// What the block accepts when items are dropped on it, as in session.view.
+        #[serde(
+            default,
+            deserialize_with = "crate::wire::null_as_default",
+            skip_serializing_if = "Vec::is_empty"
+        )]
+        pub drop: Vec<String>,
     }
 }
 /// Types for [`super::ListClients`] (`session.list_clients`).
@@ -2558,6 +2678,54 @@ pub mod new_window {
         #[serde(default, deserialize_with = "crate::wire::null_as_default")]
         pub block_ids: Vec<Option<String>>,
         /// The session's revision after the window was created.
+        pub revision: u64,
+    }
+}
+/// Types for [`super::OpenItems`] (`session.open_items`).
+pub mod open_items {
+    /// Appears at `session.open_items#input/items[]`.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, Default)]
+    pub struct Item {
+        /// What the item is: file or directory.
+        pub kind: String,
+        /// The item's file name, such as report.csv, never a path. The server uses its extension to find the type. Defaults to the last part of path.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub name: Option<String>,
+        /// The media type the caller believes the item has, such as text/csv. It is only a hint. The server finds the type itself.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub mime: Option<String>,
+        /// The size in bytes. Leave it out if it is not known, as for a directory.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub size: Option<i64>,
+        /// The item's absolute path on the machine that holds it. Required for the item at index.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub path: Option<String>,
+        /// The machine that holds the item, as a host_id from block_creator.list. Leave it out for an item on the server's own machine. The server can't open items on another machine yet.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub host_id: Option<String>,
+    }
+    /// The result.
+    ///
+    /// # Example
+    ///
+    /// ```json
+    /// {
+    ///   "block_id": "block:01234567-89ab-cdef-0123-456789abcde2",
+    ///   "flavor": "com.example.table.grid",
+    ///   "mime": "text/csv",
+    ///   "revision": 412
+    /// }
+    /// ```
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, Default)]
+    pub struct Output {
+        /// The new block that shows the items.
+        #[serde(default)]
+        pub block_id: Option<String>,
+        /// The flavor of the new block, such as com.example.table.grid.
+        pub flavor: String,
+        /// The media type the server found for the item at index, such as text/csv, or inode/directory for a directory.
+        pub mime: String,
+        /// The session's revision after this call.
         pub revision: u64,
     }
 }

@@ -19,6 +19,8 @@
 /// - To create a block, pass a flavor's `flavor` to `session.new_block` or in the `block` of a layout, with `options` that match its `options_schema`.
 /// - `api.methods` lists the methods that every block from the creator provides. Call one as `<creator>.<method>`, such as `com.superlogical.terminal.title`, with `session_id`, `block_id`, and its arguments under `args`.
 /// - A method's `actions` are things a person can do with a block, such as choosing an item in Rex.app's command palette or pressing a key. Performing one calls the method with the action's `args`, which are fixed values, not a schema like the `args` that `client.keymap` lists for an action.
+/// - A creator that a block plugin offers names it in `plugin`. While the plugin is down, the creator stays listed with an `availability` that says why, such as `plugin_crashed`, and creating a block from it fails with `block_unavailable`. A creator built into Rex has neither.
+/// - The list can change while the server runs. Every connected client then receives a `block_creators_changed` event with the new `generation`. Call this method again when that number is higher than the one you have, and after every reconnect.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, Default)]
 pub struct List {}
 impl crate::method::Method for List {
@@ -91,6 +93,9 @@ pub mod list {
         /// Every creator available, with its flavors and the API its blocks provide.
         #[serde(default, deserialize_with = "crate::wire::null_as_default")]
         pub creators: Vec<crate::api::block_creator::list::Creator>,
+        /// Identifies this version of the list. It starts at zero when the server starts and goes up each time the list changes. If a block_creators_changed event carries a higher number, call block_creator.list again. Left out when it is zero.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub generation: Option<u64>,
     }
     /// Appears at `block_creator.list#output/creators[]`.
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, Default)]
@@ -116,6 +121,12 @@ pub mod list {
             skip_serializing_if = "Vec::is_empty"
         )]
         pub features: Vec<String>,
+        /// The block plugin that offers this creator, as rex.plugin names it in the configuration file. Left out for a creator built into Rex.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub plugin: Option<String>,
+        /// Why this creator can't make blocks right now, in the same words as a block's availability, such as plugin_crashed with the time of the next retry. Creating a block from it fails with block_unavailable until then. Left out when it can make blocks.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub availability: Option<crate::api::types::Availability>,
     }
     /// Appears at `block_creator.list#output/creators[]/flavors[]`.
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, Default)]
@@ -131,5 +142,42 @@ pub mod list {
         /// A JSON Schema for the options this flavor accepts.
         #[serde(default, skip_serializing_if = "serde_json::Value::is_null")]
         pub options_schema: serde_json::Value,
+        /// The kinds of user interface this flavor's blocks present, as in session.view, in the order they prefer them. 'terminal' means a block serves the terminal data stream and the methods and events a terminal renderer uses. More kinds may come later: skip a kind you don't know. Left out when the blocks present none, and by servers that predate this member.
+        #[serde(
+            default,
+            deserialize_with = "crate::wire::null_as_default",
+            skip_serializing_if = "Vec::is_empty"
+        )]
+        pub ui: Vec<String>,
+        /// True if items can be dragged out of this flavor's blocks, as in session.view. Left out when they can't, and by older servers.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub drag: Option<bool>,
+        /// What this flavor's blocks accept when items are dropped on them, as in session.view: kinds of item such as file, and media types such as text/plain. Left out when they accept no drops, and by older servers.
+        #[serde(
+            default,
+            deserialize_with = "crate::wire::null_as_default",
+            skip_serializing_if = "Vec::is_empty"
+        )]
+        pub drop: Vec<String>,
+        /// The types of item this flavor's blocks can open. The session uses them to choose a flavor when it is asked to open an item without being told which block should show it. Left out when the blocks claim no types, and by older servers.
+        #[serde(
+            default,
+            deserialize_with = "crate::wire::null_as_default",
+            skip_serializing_if = "Vec::is_empty"
+        )]
+        pub open: Vec<crate::api::block_creator::list::OpenItem>,
+    }
+    /// Appears at `block_creator.list#output/creators[]/flavors[]/open[]`.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, Default)]
+    pub struct OpenItem {
+        /// The media types the flavor's blocks open, in lower case. Each is a full type such as text/csv, a type with /* for all of its subtypes such as image/*, or */* for everything. A directory is inode/directory. Skip a type you can't read and keep the rest of the claim.
+        #[serde(default, deserialize_with = "crate::wire::null_as_default")]
+        pub types: Vec<String>,
+        /// Decides between claims that are equally specific: default goes before fallback. The more specific type always goes first, so a text/csv claim at fallback goes before a text/plain claim at default. Left out when it is default. Read a rank you don't know as default.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub rank: Option<String>,
+        /// True if the flavor's blocks take several items of these types in one request. Left out when they take one at a time.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub many: Option<bool>,
     }
 }

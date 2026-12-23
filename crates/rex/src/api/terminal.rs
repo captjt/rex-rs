@@ -75,7 +75,27 @@ pub struct DownloadBegin {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub if_none_match: Option<String>,
 }
-/// Get the screen and scrollback as plain text, HTML, or escape sequences.
+/// Tells the block that items were dropped on the cell at. Leave at out for a drop with no position, such as a paste. The output is empty when the block needs nothing more. An error with the code refused means the block declined the items, and its message says why. Call it only on a block whose flavor lists drop.
+///
+/// Calls `com.superlogical.terminal.drop` on a block. The result is [`drop::Output`].
+///
+/// # Notes
+///
+/// - Call it as `com.superlogical.terminal.drop` with `session_id`, `block_id`, and this method's own arguments under `args`.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, Default)]
+pub struct Drop {
+    /// The cell the items were dropped on, counted as in a mouse event. Left out when the drop has no position, as for a paste or a picked attachment. A drop with no position is not a drop on the top left cell.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub at: Option<crate::api::types::Cell>,
+    /// The dropped items, from a source block's drag output or from the client's own machine. Include path only when the target block has the same host_id as the machine that holds the item. Never include ref.
+    #[serde(
+        default,
+        deserialize_with = "crate::wire::null_as_default",
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    pub items: Vec<crate::api::types::DropItem>,
+}
+/// Get the screen and scrollback as plain text, HTML, or escape sequences. To get only part of the terminal, set area. Its from and to are each 'cursor' or a point such as {"tag": "active", "x": 0, "y": 0}. The tag 'active' counts rows from the top of the live screen, 'screen' counts from the top of the scrollback, and 'history' covers only the scrollback. While a full-screen program runs, 'active' and 'screen' both mean the program's screen. Examples: {"area": {"from": {"tag": "active", "x": 0, "y": 0}}} returns only the live screen. {"area": {"to": "cursor"}, "trim": true, "unwrap": true} returns everything up to the cursor. {"area": {"from": {"tag": "active", "x": 0, "y": 0}, "to": {"tag": "active", "x": 39, "y": 23}, "rectangle": true}} returns the left 40 columns of the live screen.
 ///
 /// Calls `com.superlogical.terminal.format` on a block. The result is [`format::Output`].
 ///
@@ -87,6 +107,9 @@ pub struct Format {
     /// The format to return: 'text' for plain text, 'html' for HTML with inline styles, or 'vt' for escape sequences that redraw the screen with its colors and styles. Defaults to 'text'.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub format: Option<String>,
+    /// Return only this part of the terminal. If left out, the reply holds the whole scrollback and live screen. Both ends are included, and they may be given in either order. If from is left out, the area starts at the first cell of the scrollback. If to is left out, it ends at the last cell of the live screen. For example, {"from": {"tag": "active", "x": 0, "y": 0}} is only the live screen, and {"to": "cursor"} is everything up to the cursor. Older servers ignore area and return everything, so the reply may hold more than the area.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub area: Option<crate::api::terminal::format::Area>,
     /// Remove spaces from the end of each line.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub trim: Option<bool>,
@@ -132,6 +155,19 @@ pub struct Format {
     /// The most bytes of content to return, measured once it is encoded as a JSON string. If more output remains, the reply has an id, and you read the rest with blob_read. Values above 983040 (960 KiB) are lowered to that. Zero or left out returns the whole output in one reply, and the call fails with too_large if the output doesn't fit. Must not be negative.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_bytes: Option<i64>,
+}
+/// Send text, pastes, and key presses to the terminal in one write, so no other input can land between them. A paste followed by the enter key submits the text whether or not the program has turned on bracketed paste. If any part is of a kind this server does not know, the call fails and nothing is sent.
+///
+/// Calls `com.superlogical.terminal.input` on a block. The result is [`input::Output`].
+///
+/// # Notes
+///
+/// - Call it as `com.superlogical.terminal.input` with `session_id`, `block_id`, and this method's own arguments under `args`.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, Default)]
+pub struct Input {
+    /// What to send, in order. Each part has exactly one of text, paste, or key. All parts are sent in one write, so no other input can land between them.
+    #[serde(default, deserialize_with = "crate::wire::null_as_default")]
+    pub parts: Vec<crate::api::terminal::input::Part>,
 }
 /// Get how the terminal handles typed input, such as whether it is echoed. On Windows the call fails with not_found.
 ///
@@ -411,11 +447,23 @@ impl crate::method::BlockMethod for DownloadBegin {
     const SHORT_NAME: &'static str = "download_begin";
     type Output = download_begin::Output;
 }
+impl crate::method::BlockMethod for Drop {
+    const CREATOR: &'static str = "com.superlogical.terminal";
+    const NAME: &'static str = "com.superlogical.terminal.drop";
+    const SHORT_NAME: &'static str = "drop";
+    type Output = drop::Output;
+}
 impl crate::method::BlockMethod for Format {
     const CREATOR: &'static str = "com.superlogical.terminal";
     const NAME: &'static str = "com.superlogical.terminal.format";
     const SHORT_NAME: &'static str = "format";
     type Output = format::Output;
+}
+impl crate::method::BlockMethod for Input {
+    const CREATOR: &'static str = "com.superlogical.terminal";
+    const NAME: &'static str = "com.superlogical.terminal.input";
+    const SHORT_NAME: &'static str = "input";
+    type Output = input::Output;
 }
 impl crate::method::BlockMethod for InputMode {
     const CREATOR: &'static str = "com.superlogical.terminal";
@@ -552,6 +600,20 @@ pub mod download_begin {
         /// An opaque string that changes whenever the file's contents may have, for caching. The same path with the same version has the same contents. Left out when the file changed within the last second, or when the server can't tell, and then the download must not be cached.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub version: Option<String>,
+    }
+}
+/// Types for [`super::Drop`] (`com.superlogical.terminal.drop`).
+pub mod drop {
+    /// The result.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, Default)]
+    pub struct Output {
+        /// The items whose content the target wants, each with the data ref to send it to. Left out when the target needs nothing more.
+        #[serde(
+            default,
+            deserialize_with = "crate::wire::null_as_default",
+            skip_serializing_if = "Vec::is_empty"
+        )]
+        pub send: Vec<crate::api::types::SendItem>,
     }
 }
 /// Events that `com.superlogical.terminal` blocks send, inside a session's `block_event`.
@@ -957,7 +1019,7 @@ pub mod events {
             /// The name of the rule that trusts the record, such as claude. Set only when trusted is true.
             #[serde(default, skip_serializing_if = "Option::is_none")]
             pub rule: Option<String>,
-            /// Why Rex doesn't trust the record. 'wrapped': its process runs under a program, such as bwrap, that running the command alone would leave out. 'no_rule': no trust rule names the command. 'program_differs': its process isn't the program the command starts. 'flag_not_listed': its process was started with a flag the rule doesn't list. 'flag_value': a flag's values don't fit the rule. 'word_excepted': its process was started with a subcommand, such as run in crush run, that the rule lists in except because it means there is no interactive session. 'flags_differ': the command goes on after the part the rule names, and the rule allows nothing there. 'extra_argument': a detected program's command line has an argument that the rule doesn't name. 'dir_not_allowed': the command would start outside the directories the rule allows. 'launch_unreadable': the server couldn't read its process's command line. 'config_incomplete': init.lua failed before it finished loading, so nothing is trusted. Treat a value you don't know as not trusted, for a reason you can't name. Left out when there is no reason to give.
+            /// Why Rex doesn't trust the record. 'wrapped': its process runs under a program, such as bwrap, that running the command alone would leave out. 'no_rule': no trust rule names the command. 'program_differs': its process isn't the program the command starts, or the command starts with a path that ends in the program's name but leads to a file other than the one its process runs. 'program_not_found': no absolute entry of the PATH its process was started with holds the command's program, or that PATH couldn't be read and the process the shell started isn't named after the program. 'program_in_dir': every file that PATH finds for the program lies inside the directory the command starts in, and none of them is the running program. 'flag_not_listed': its process was started with a flag the rule doesn't list. 'flag_value': a flag's values don't fit the rule. 'word_excepted': its process was started with a subcommand, such as run in crush run, that the rule lists in except because it means there is no interactive session. 'flags_differ': the command goes on after the part the rule names, and the rule allows nothing there. 'extra_argument': a detected program's command line has an argument that the rule doesn't name. 'dir_not_allowed': the command would start outside the directories the rule allows. 'launch_unreadable': the server couldn't read its process's command line. 'config_incomplete': init.lua failed before it finished loading, so nothing is trusted. Treat a value you don't know as not trusted, for a reason you can't name. Left out when there is no reason to give.
             #[serde(default, skip_serializing_if = "Option::is_none")]
             pub untrusted_reason: Option<String>,
         }
@@ -1016,10 +1078,23 @@ pub mod events {
 }
 /// Types for [`super::Format`] (`com.superlogical.terminal.format`).
 pub mod format {
+    /// Return only this part of the terminal. If left out, the reply holds the whole scrollback and live screen. Both ends are included, and they may be given in either order. If from is left out, the area starts at the first cell of the scrollback. If to is left out, it ends at the last cell of the live screen. For example, {"from": {"tag": "active", "x": 0, "y": 0}} is only the live screen, and {"to": "cursor"} is everything up to the cursor. Older servers ignore area and return everything, so the reply may hold more than the area.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, Default)]
+    pub struct Area {
+        /// The first cell, either 'cursor' or a point such as {"tag": "active", "x": 0, "y": 0}. If left out, the area starts at the first cell of the scrollback.
+        #[serde(default, skip_serializing_if = "serde_json::Value::is_null")]
+        pub from: serde_json::Value,
+        /// The last cell, either 'cursor' or a point such as {"tag": "active", "x": 79, "y": 23}. If left out, the area ends at the last cell of the live screen.
+        #[serde(default, skip_serializing_if = "serde_json::Value::is_null")]
+        pub to: serde_json::Value,
+        /// If true, the area is the block of cells with from and to at opposite corners, such as one column of a full-screen program. If false or left out, the area is every cell from from to to, read like text.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub rectangle: Option<bool>,
+    }
     /// The result.
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, Default)]
     pub struct Output {
-        /// The screen and scrollback in the requested format. If id is set, this is only the first part.
+        /// The screen and scrollback in the requested format, or only the area if the request set one. If id is set, this is only the first part.
         pub content: String,
         /// Set only when more output remains. To read the rest, call blob_read with this id and with offset set to the length of content in bytes. A reply without id holds the whole output.
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1030,6 +1105,28 @@ pub mod format {
         /// True if content is the whole output. Sent only when the request set max_bytes. Older servers never send it, so check id instead to tell whether more output remains.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub eof: Option<bool>,
+    }
+}
+/// Types for [`super::Input`] (`com.superlogical.terminal.input`).
+pub mod input {
+    /// Appears at `com.superlogical.terminal.input#input/parts[]`.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, Default)]
+    pub struct Part {
+        /// Text to send exactly as given, as write sends its data. It may contain escape sequences.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub text: Option<String>,
+        /// Text to send as a paste. If the program has turned on bracketed paste, the text is wrapped in paste markers. Otherwise each newline becomes a carriage return. Control characters that could act as commands are replaced with spaces.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub paste: Option<String>,
+        /// A key to press and release, such as enter or ctrl+c, written as in a key binding. It is encoded for the program's keyboard modes and does not trigger key bindings.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub key: Option<String>,
+    }
+    /// The result.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, Default)]
+    pub struct Output {
+        /// The number of bytes queued once every part was encoded.
+        pub bytes_written: i64,
     }
 }
 /// Types for [`super::InputMode`] (`com.superlogical.terminal.input_mode`).
@@ -1189,7 +1286,7 @@ pub mod program_resume_records {
         /// The name of the rule that trusts the record, such as claude. Set only when trusted is true.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub rule: Option<String>,
-        /// Why Rex doesn't trust the record. 'wrapped': its process runs under a program, such as bwrap, that running the command alone would leave out. 'no_rule': no trust rule names the command. 'program_differs': its process isn't the program the command starts. 'flag_not_listed': its process was started with a flag the rule doesn't list. 'flag_value': a flag's values don't fit the rule. 'word_excepted': its process was started with a subcommand, such as run in crush run, that the rule lists in except because it means there is no interactive session. 'flags_differ': the command goes on after the part the rule names, and the rule allows nothing there. 'extra_argument': a detected program's command line has an argument that the rule doesn't name. 'dir_not_allowed': the command would start outside the directories the rule allows. 'launch_unreadable': the server couldn't read its process's command line. 'config_incomplete': init.lua failed before it finished loading, so nothing is trusted. Treat a value you don't know as not trusted, for a reason you can't name. Left out when there is no reason to give.
+        /// Why Rex doesn't trust the record. 'wrapped': its process runs under a program, such as bwrap, that running the command alone would leave out. 'no_rule': no trust rule names the command. 'program_differs': its process isn't the program the command starts, or the command starts with a path that ends in the program's name but leads to a file other than the one its process runs. 'program_not_found': no absolute entry of the PATH its process was started with holds the command's program, or that PATH couldn't be read and the process the shell started isn't named after the program. 'program_in_dir': every file that PATH finds for the program lies inside the directory the command starts in, and none of them is the running program. 'flag_not_listed': its process was started with a flag the rule doesn't list. 'flag_value': a flag's values don't fit the rule. 'word_excepted': its process was started with a subcommand, such as run in crush run, that the rule lists in except because it means there is no interactive session. 'flags_differ': the command goes on after the part the rule names, and the rule allows nothing there. 'extra_argument': a detected program's command line has an argument that the rule doesn't name. 'dir_not_allowed': the command would start outside the directories the rule allows. 'launch_unreadable': the server couldn't read its process's command line. 'config_incomplete': init.lua failed before it finished loading, so nothing is trusted. Treat a value you don't know as not trusted, for a reason you can't name. Left out when there is no reason to give.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub untrusted_reason: Option<String>,
         /// The command that starts the program again, as a list of arguments that begins with the program. For a trusted record, it is the command a restart would run, which Rex builds from the rule and the command line the process was started with. Otherwise it is the reported command, or only the program's name for a detected record. It can hold a secret, such as a token passed as a flag, so don't log it.
@@ -1200,6 +1297,9 @@ pub mod program_resume_records {
         /// The environment variables a restart would set for command, as NAME=value entries sorted by name. Set only for a trusted record, and left out when there are none. Rex reads them from the environment the process was started with, and the trust rule decides which of them come back. A value can hold a secret, so don't log it.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         pub env: Vec<String>,
+        /// The absolute path of the file a restart runs for the first element of command, such as /opt/homebrew/bin/codex. Rex either found it in the PATH the process was started with, or took it from the start of the reported command after checking that it leads to the running program. Set only for a trusted record whose command starts with a bare name, and left out otherwise.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub program_path: Option<String>,
     }
 }
 /// Types for [`super::ProgramStatus`] (`com.superlogical.terminal.program_status`).

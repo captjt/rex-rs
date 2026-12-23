@@ -10,7 +10,56 @@
 )]
 //! Files blocks (`com.superlogical.fs`).
 //!
-//! Copies files and directories between this machine and a client.
+//! Copies files and directories between this machine and a client, and browses its directories.
+/// Stop loading a folder, and stay in the folder on the screen. The call fails with the error code conflict if no folder is loading. It works only on blocks of the browser flavor. Other blocks answer not_supported.
+///
+/// Calls `com.superlogical.fs.cancel_read` on a block. The result is [`cancel_read::Output`].
+///
+/// # Notes
+///
+/// - Call it as `com.superlogical.fs.cancel_read` with `session_id`, `block_id`, and this method's own arguments under `args`.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, Default)]
+pub struct CancelRead {}
+/// Remove the filter and show the whole list. The call fails with the error code conflict if the list has no filter. It works only on blocks of the browser flavor. Other blocks answer not_supported.
+///
+/// Calls `com.superlogical.fs.clear_filter` on a block. The result is [`clear_filter::Output`].
+///
+/// # Notes
+///
+/// - Call it as `com.superlogical.fs.clear_filter` with `session_id`, `block_id`, and this method's own arguments under `args`.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, Default)]
+pub struct ClearFilter {}
+/// Close the file browser. It works only on blocks of the browser flavor. Other blocks answer not_supported.
+///
+/// Calls `com.superlogical.fs.close` on a block. The result is [`close::Output`].
+///
+/// # Notes
+///
+/// - Call it as `com.superlogical.fs.close` with `session_id`, `block_id`, and this method's own arguments under `args`.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, Default)]
+pub struct Close {}
+/// Copy the path of the folder on the screen to the clipboard of the person using the browser. It works only on blocks of the browser flavor. Other blocks answer not_supported.
+///
+/// Calls `com.superlogical.fs.copy_folder_path` on a block. The result is [`copy_folder_path::Output`].
+///
+/// # Notes
+///
+/// - Call it as `com.superlogical.fs.copy_folder_path` with `session_id`, `block_id`, and this method's own arguments under `args`.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, Default)]
+pub struct CopyFolderPath {}
+/// Copy the path of a file or folder to the clipboard of the person using the browser. The path does not have to exist. It works only on blocks of the browser flavor. Other blocks answer not_supported.
+///
+/// Calls `com.superlogical.fs.copy_path` on a block. The result is [`copy_path::Output`].
+///
+/// # Notes
+///
+/// - Call it as `com.superlogical.fs.copy_path` with `session_id`, `block_id`, and this method's own arguments under `args`.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, Default)]
+pub struct CopyPath {
+    /// The file or folder to use: an absolute path, a path that starts with ~ for the home directory, or a path relative to the folder on the screen. Defaults to the selected item.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+}
 /// Find files and directories to send to the client as a tar, and return the ticket for the rex.data.bytes.v1 stream that carries it. The block writes the tar and ends its output; the stream ends with ok once all of it is sent.
 ///
 /// Calls `com.superlogical.fs.download_begin` on a block. The result is [`download_begin::Output`].
@@ -29,6 +78,212 @@ pub struct DownloadBegin {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub recursive: Option<bool>,
 }
+/// Returns what can be dragged from the cell at, for a client that is starting a drag. No items means there is nothing to drag there. Call it only on a block whose flavor sets drag.
+///
+/// Calls `com.superlogical.fs.drag` on a block. The result is [`drag::Output`].
+///
+/// # Notes
+///
+/// - Call it as `com.superlogical.fs.drag` with `session_id`, `block_id`, and this method's own arguments under `args`.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, Default)]
+pub struct Drag {
+    /// The cell where the drag starts, counted as in a mouse event.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub at: Option<crate::api::types::Cell>,
+}
+/// Tells the block that items were dropped on the cell at. Leave at out for a drop with no position, such as a paste. The output is empty when the block needs nothing more. An error with the code refused means the block declined the items, and its message says why. Call it only on a block whose flavor lists drop.
+///
+/// Calls `com.superlogical.fs.drop` on a block. The result is [`drop::Output`].
+///
+/// # Notes
+///
+/// - Call it as `com.superlogical.fs.drop` with `session_id`, `block_id`, and this method's own arguments under `args`.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, Default)]
+pub struct Drop {
+    /// The cell the items were dropped on, counted as in a mouse event. Left out when the drop has no position, as for a paste or a picked attachment. A drop with no position is not a drop on the top left cell.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub at: Option<crate::api::types::Cell>,
+    /// The dropped items, from a source block's drag output or from the client's own machine. Include path only when the target block has the same host_id as the machine that holds the item. Never include ref.
+    #[serde(
+        default,
+        deserialize_with = "crate::wire::null_as_default",
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    pub items: Vec<crate::api::types::DropItem>,
+}
+/// Show a folder in the browser. Unlike open_entry, this never opens a file. The call returns before the browser has read the folder. It works only on blocks of the browser flavor. Other blocks answer not_supported.
+///
+/// Calls `com.superlogical.fs.enter_folder` on a block. The result is [`enter_folder::Output`].
+///
+/// # Notes
+///
+/// - Call it as `com.superlogical.fs.enter_folder` with `session_id`, `block_id`, and this method's own arguments under `args`.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, Default)]
+pub struct EnterFolder {
+    /// The file or folder to use: an absolute path, a path that starts with ~ for the home directory, or a path relative to the folder on the screen. Defaults to the selected item.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+}
+/// Show only the items whose names contain the given text. The filter stays until clear_filter is called or the browser shows another folder. The call fails with the error code conflict while another folder is loading, or if the folder on the screen could not be read. It works only on blocks of the browser flavor. Other blocks answer not_supported.
+///
+/// Calls `com.superlogical.fs.filter` on a block. The result is [`filter::Output`].
+///
+/// # Notes
+///
+/// - Call it as `com.superlogical.fs.filter` with `session_id`, `block_id`, and this method's own arguments under `args`.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, Default)]
+pub struct Filter {
+    /// The text that a name must contain to stay in the list. Case does not matter. To show every name again, call clear_filter.
+    pub text: String,
+}
+/// Show the home folder. The call returns before the browser has read the folder. It works only on blocks of the browser flavor. Other blocks answer not_supported.
+///
+/// Calls `com.superlogical.fs.go_home` on a block. The result is [`go_home::Output`].
+///
+/// # Notes
+///
+/// - Call it as `com.superlogical.fs.go_home` with `session_id`, `block_id`, and this method's own arguments under `args`.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, Default)]
+pub struct GoHome {}
+/// Show the parent of the folder on the screen. The call returns before the browser has read the folder. It works only on blocks of the browser flavor. Other blocks answer not_supported.
+///
+/// Calls `com.superlogical.fs.go_parent` on a block. The result is [`go_parent::Output`].
+///
+/// # Notes
+///
+/// - Call it as `com.superlogical.fs.go_parent` with `session_id`, `block_id`, and this method's own arguments under `args`.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, Default)]
+pub struct GoParent {}
+/// Show a folder. The call returns before the browser has read the folder. If the path is not a folder, the browser stays where it is and shows a message. It works only on blocks of the browser flavor. Other blocks answer not_supported.
+///
+/// Calls `com.superlogical.fs.go_to` on a block. The result is [`go_to::Output`].
+///
+/// # Notes
+///
+/// - Call it as `com.superlogical.fs.go_to` with `session_id`, `block_id`, and this method's own arguments under `args`.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, Default)]
+pub struct GoTo {
+    /// The folder to show: an absolute path, a path that starts with ~ for the home directory, or a path relative to the folder on the screen.
+    pub path: String,
+}
+/// Open a file or folder, as the Enter key does. A folder is shown in the browser. A file is opened in another block. A device, socket or pipe cannot be opened, so its path is copied to the clipboard instead. The call returns before the folder or file has opened. If that fails, the browser shows a message. Only one file can open at a time, so a call can fail with the error code conflict. It works only on blocks of the browser flavor. Other blocks answer not_supported.
+///
+/// Calls `com.superlogical.fs.open_entry` on a block. The result is [`open_entry::Output`].
+///
+/// # Notes
+///
+/// - Call it as `com.superlogical.fs.open_entry` with `session_id`, `block_id`, and this method's own arguments under `args`.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, Default)]
+pub struct OpenEntry {
+    /// The file or folder to use: an absolute path, a path that starts with ~ for the home directory, or a path relative to the folder on the screen. Defaults to the selected item.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+}
+/// Move the selection down one page. It works only on blocks of the browser flavor. Other blocks answer not_supported.
+///
+/// Calls `com.superlogical.fs.page_down` on a block. The result is [`page_down::Output`].
+///
+/// # Notes
+///
+/// - Call it as `com.superlogical.fs.page_down` with `session_id`, `block_id`, and this method's own arguments under `args`.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, Default)]
+pub struct PageDown {}
+/// Move the selection up one page. It works only on blocks of the browser flavor. Other blocks answer not_supported.
+///
+/// Calls `com.superlogical.fs.page_up` on a block. The result is [`page_up::Output`].
+///
+/// # Notes
+///
+/// - Call it as `com.superlogical.fs.page_up` with `session_id`, `block_id`, and this method's own arguments under `args`.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, Default)]
+pub struct PageUp {}
+/// Read the folder on the screen again. The call returns before the browser has read the folder. It works only on blocks of the browser flavor. Other blocks answer not_supported.
+///
+/// Calls `com.superlogical.fs.reload` on a block. The result is [`reload::Output`].
+///
+/// # Notes
+///
+/// - Call it as `com.superlogical.fs.reload` with `session_id`, `block_id`, and this method's own arguments under `args`.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, Default)]
+pub struct Reload {}
+/// Rename a file, folder or link. This never replaces another item. The call returns before the rename has finished, and the browser then shows whether it worked. The call fails with the error code conflict if too many earlier renames are still waiting for the disk. It works only on blocks of the browser flavor. Other blocks answer not_supported.
+///
+/// Calls `com.superlogical.fs.rename` on a block. The result is [`rename::Output`].
+///
+/// # Notes
+///
+/// - Call it as `com.superlogical.fs.rename` with `session_id`, `block_id`, and this method's own arguments under `args`.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, Default)]
+pub struct Rename {
+    /// The new name. This is a name and not a path, so it cannot move the item to another folder.
+    pub name: String,
+    /// The file or folder to rename: an absolute path, a path that starts with ~ for the home directory, or a path relative to the folder on the screen. Defaults to the selected item.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+}
+/// Select the first item in the list. It works only on blocks of the browser flavor. Other blocks answer not_supported.
+///
+/// Calls `com.superlogical.fs.select_first` on a block. The result is [`select_first::Output`].
+///
+/// # Notes
+///
+/// - Call it as `com.superlogical.fs.select_first` with `session_id`, `block_id`, and this method's own arguments under `args`.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, Default)]
+pub struct SelectFirst {}
+/// Select the last item in the list. It works only on blocks of the browser flavor. Other blocks answer not_supported.
+///
+/// Calls `com.superlogical.fs.select_last` on a block. The result is [`select_last::Output`].
+///
+/// # Notes
+///
+/// - Call it as `com.superlogical.fs.select_last` with `session_id`, `block_id`, and this method's own arguments under `args`.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, Default)]
+pub struct SelectLast {}
+/// Select the next item in the list. It works only on blocks of the browser flavor. Other blocks answer not_supported.
+///
+/// Calls `com.superlogical.fs.select_next` on a block. The result is [`select_next::Output`].
+///
+/// # Notes
+///
+/// - Call it as `com.superlogical.fs.select_next` with `session_id`, `block_id`, and this method's own arguments under `args`.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, Default)]
+pub struct SelectNext {}
+/// Select the previous item in the list. It works only on blocks of the browser flavor. Other blocks answer not_supported.
+///
+/// Calls `com.superlogical.fs.select_previous` on a block. The result is [`select_previous::Output`].
+///
+/// # Notes
+///
+/// - Call it as `com.superlogical.fs.select_previous` with `session_id`, `block_id`, and this method's own arguments under `args`.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, Default)]
+pub struct SelectPrevious {}
+/// Return the file, folder or link that is selected in a file browser, with its path, type, size and modification time. The call never downloads a file from cloud storage. It works only on blocks of the browser flavor. Other blocks answer not_supported.
+///
+/// Calls `com.superlogical.fs.selected` on a block. The result is [`selected::Output`].
+///
+/// # Notes
+///
+/// - Call it as `com.superlogical.fs.selected` with `session_id`, `block_id`, and this method's own arguments under `args`.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, Default)]
+pub struct Selected {}
+/// List what a person can do in the block now, and the keys for it.
+///
+/// Calls `com.superlogical.fs.shortcuts` on a block. The result is [`shortcuts::Output`].
+///
+/// # Notes
+///
+/// - Call it as `com.superlogical.fs.shortcuts` with `session_id`, `block_id`, and this method's own arguments under `args`.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, Default)]
+pub struct Shortcuts {}
+/// Show the items whose names start with a dot, or hide them if they are shown. It works only on blocks of the browser flavor. Other blocks answer not_supported.
+///
+/// Calls `com.superlogical.fs.toggle_hidden` on a block. The result is [`toggle_hidden::Output`].
+///
+/// # Notes
+///
+/// - Call it as `com.superlogical.fs.toggle_hidden` with `session_id`, `block_id`, and this method's own arguments under `args`.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, Default)]
+pub struct ToggleHidden {}
 /// Prepare to receive files and directories from the client as a tar, and return the ticket for the rex.data.bytes.v1 stream that carries it. The client writes the tar and ends its input; the stream ends with ok once every file is in place.
 ///
 /// Calls `com.superlogical.fs.upload_begin` on a block. The result is [`upload_begin::Output`].
@@ -50,9 +305,18 @@ pub struct UploadBegin {
     /// How many bytes of file content the tar will hold. The upload is refused if the destination's filesystem has too little room for them.
     pub size: i64,
 }
+/// Options for the `com.superlogical.fs.browser` flavor, for [`crate::layout::Layout`] block nodes.
+///
+/// Shows the directories of the machine where the block is running, one at a time, and moves through them with the keyboard. It opens files in other blocks, copies paths to the clipboard, and takes the same file copies as the fs flavor, with relative paths in the directory on the screen. Files and folders can be dragged out of it, and files and folders dropped on it are copied into the directory on the screen.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, Default)]
+pub struct BrowserOptions {
+    /// The directory that relative paths in requests are resolved against: an absolute path, or one starting with ~ for the home directory. On Windows, /C:/x means C:\x, so the path from a file:///C:/x URL can be sent unchanged. It must exist. It does not limit which files the block can reach. Defaults to the home directory.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub working_dir: Option<String>,
+}
 /// Options for the `com.superlogical.fs.fs` flavor, for [`crate::layout::Layout`] block nodes.
 ///
-/// Acts as an interface to the filesystem where the block is running
+/// Copies files and directories between the machine where the block is running and a client. It has no view.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, Default)]
 pub struct FsOptions {
     /// The directory that relative paths in requests are resolved against: an absolute path, or one starting with ~ for the home directory. On Windows, /C:/x means C:\x, so the path from a file:///C:/x URL can be sent unchanged. It must exist. It does not limit which files the block can reach. Defaults to the home directory.
@@ -61,11 +325,155 @@ pub struct FsOptions {
 }
 /// The creator's name.
 pub const CREATOR: &str = "com.superlogical.fs";
+impl crate::method::BlockMethod for CancelRead {
+    const CREATOR: &'static str = "com.superlogical.fs";
+    const NAME: &'static str = "com.superlogical.fs.cancel_read";
+    const SHORT_NAME: &'static str = "cancel_read";
+    type Output = cancel_read::Output;
+}
+impl crate::method::BlockMethod for ClearFilter {
+    const CREATOR: &'static str = "com.superlogical.fs";
+    const NAME: &'static str = "com.superlogical.fs.clear_filter";
+    const SHORT_NAME: &'static str = "clear_filter";
+    type Output = clear_filter::Output;
+}
+impl crate::method::BlockMethod for Close {
+    const CREATOR: &'static str = "com.superlogical.fs";
+    const NAME: &'static str = "com.superlogical.fs.close";
+    const SHORT_NAME: &'static str = "close";
+    type Output = close::Output;
+}
+impl crate::method::BlockMethod for CopyFolderPath {
+    const CREATOR: &'static str = "com.superlogical.fs";
+    const NAME: &'static str = "com.superlogical.fs.copy_folder_path";
+    const SHORT_NAME: &'static str = "copy_folder_path";
+    type Output = copy_folder_path::Output;
+}
+impl crate::method::BlockMethod for CopyPath {
+    const CREATOR: &'static str = "com.superlogical.fs";
+    const NAME: &'static str = "com.superlogical.fs.copy_path";
+    const SHORT_NAME: &'static str = "copy_path";
+    type Output = copy_path::Output;
+}
 impl crate::method::BlockMethod for DownloadBegin {
     const CREATOR: &'static str = "com.superlogical.fs";
     const NAME: &'static str = "com.superlogical.fs.download_begin";
     const SHORT_NAME: &'static str = "download_begin";
     type Output = download_begin::Output;
+}
+impl crate::method::BlockMethod for Drag {
+    const CREATOR: &'static str = "com.superlogical.fs";
+    const NAME: &'static str = "com.superlogical.fs.drag";
+    const SHORT_NAME: &'static str = "drag";
+    type Output = drag::Output;
+}
+impl crate::method::BlockMethod for Drop {
+    const CREATOR: &'static str = "com.superlogical.fs";
+    const NAME: &'static str = "com.superlogical.fs.drop";
+    const SHORT_NAME: &'static str = "drop";
+    type Output = drop::Output;
+}
+impl crate::method::BlockMethod for EnterFolder {
+    const CREATOR: &'static str = "com.superlogical.fs";
+    const NAME: &'static str = "com.superlogical.fs.enter_folder";
+    const SHORT_NAME: &'static str = "enter_folder";
+    type Output = enter_folder::Output;
+}
+impl crate::method::BlockMethod for Filter {
+    const CREATOR: &'static str = "com.superlogical.fs";
+    const NAME: &'static str = "com.superlogical.fs.filter";
+    const SHORT_NAME: &'static str = "filter";
+    type Output = filter::Output;
+}
+impl crate::method::BlockMethod for GoHome {
+    const CREATOR: &'static str = "com.superlogical.fs";
+    const NAME: &'static str = "com.superlogical.fs.go_home";
+    const SHORT_NAME: &'static str = "go_home";
+    type Output = go_home::Output;
+}
+impl crate::method::BlockMethod for GoParent {
+    const CREATOR: &'static str = "com.superlogical.fs";
+    const NAME: &'static str = "com.superlogical.fs.go_parent";
+    const SHORT_NAME: &'static str = "go_parent";
+    type Output = go_parent::Output;
+}
+impl crate::method::BlockMethod for GoTo {
+    const CREATOR: &'static str = "com.superlogical.fs";
+    const NAME: &'static str = "com.superlogical.fs.go_to";
+    const SHORT_NAME: &'static str = "go_to";
+    type Output = go_to::Output;
+}
+impl crate::method::BlockMethod for OpenEntry {
+    const CREATOR: &'static str = "com.superlogical.fs";
+    const NAME: &'static str = "com.superlogical.fs.open_entry";
+    const SHORT_NAME: &'static str = "open_entry";
+    type Output = open_entry::Output;
+}
+impl crate::method::BlockMethod for PageDown {
+    const CREATOR: &'static str = "com.superlogical.fs";
+    const NAME: &'static str = "com.superlogical.fs.page_down";
+    const SHORT_NAME: &'static str = "page_down";
+    type Output = page_down::Output;
+}
+impl crate::method::BlockMethod for PageUp {
+    const CREATOR: &'static str = "com.superlogical.fs";
+    const NAME: &'static str = "com.superlogical.fs.page_up";
+    const SHORT_NAME: &'static str = "page_up";
+    type Output = page_up::Output;
+}
+impl crate::method::BlockMethod for Reload {
+    const CREATOR: &'static str = "com.superlogical.fs";
+    const NAME: &'static str = "com.superlogical.fs.reload";
+    const SHORT_NAME: &'static str = "reload";
+    type Output = reload::Output;
+}
+impl crate::method::BlockMethod for Rename {
+    const CREATOR: &'static str = "com.superlogical.fs";
+    const NAME: &'static str = "com.superlogical.fs.rename";
+    const SHORT_NAME: &'static str = "rename";
+    type Output = rename::Output;
+}
+impl crate::method::BlockMethod for SelectFirst {
+    const CREATOR: &'static str = "com.superlogical.fs";
+    const NAME: &'static str = "com.superlogical.fs.select_first";
+    const SHORT_NAME: &'static str = "select_first";
+    type Output = select_first::Output;
+}
+impl crate::method::BlockMethod for SelectLast {
+    const CREATOR: &'static str = "com.superlogical.fs";
+    const NAME: &'static str = "com.superlogical.fs.select_last";
+    const SHORT_NAME: &'static str = "select_last";
+    type Output = select_last::Output;
+}
+impl crate::method::BlockMethod for SelectNext {
+    const CREATOR: &'static str = "com.superlogical.fs";
+    const NAME: &'static str = "com.superlogical.fs.select_next";
+    const SHORT_NAME: &'static str = "select_next";
+    type Output = select_next::Output;
+}
+impl crate::method::BlockMethod for SelectPrevious {
+    const CREATOR: &'static str = "com.superlogical.fs";
+    const NAME: &'static str = "com.superlogical.fs.select_previous";
+    const SHORT_NAME: &'static str = "select_previous";
+    type Output = select_previous::Output;
+}
+impl crate::method::BlockMethod for Selected {
+    const CREATOR: &'static str = "com.superlogical.fs";
+    const NAME: &'static str = "com.superlogical.fs.selected";
+    const SHORT_NAME: &'static str = "selected";
+    type Output = selected::Output;
+}
+impl crate::method::BlockMethod for Shortcuts {
+    const CREATOR: &'static str = "com.superlogical.fs";
+    const NAME: &'static str = "com.superlogical.fs.shortcuts";
+    const SHORT_NAME: &'static str = "shortcuts";
+    type Output = shortcuts::Output;
+}
+impl crate::method::BlockMethod for ToggleHidden {
+    const CREATOR: &'static str = "com.superlogical.fs";
+    const NAME: &'static str = "com.superlogical.fs.toggle_hidden";
+    const SHORT_NAME: &'static str = "toggle_hidden";
+    type Output = toggle_hidden::Output;
 }
 impl crate::method::BlockMethod for UploadBegin {
     const CREATOR: &'static str = "com.superlogical.fs";
@@ -73,10 +481,42 @@ impl crate::method::BlockMethod for UploadBegin {
     const SHORT_NAME: &'static str = "upload_begin";
     type Output = upload_begin::Output;
 }
-/// The `fs` flavor. Acts as an interface to the filesystem where the block is running
+/// The `browser` flavor. Shows the directories of the machine where the block is running, one at a time, and moves through them with the keyboard. It opens files in other blocks, copies paths to the clipboard, and takes the same file copies as the fs flavor, with relative paths in the directory on the screen. Files and folders can be dragged out of it, and files and folders dropped on it are copied into the directory on the screen.
+pub const BROWSER_FLAVOR: &str = "com.superlogical.fs.browser";
+impl crate::layout::FlavorOptions for BrowserOptions {
+    const FLAVOR: &'static str = "com.superlogical.fs.browser";
+}
+/// The `fs` flavor. Copies files and directories between the machine where the block is running and a client. It has no view.
 pub const FS_FLAVOR: &str = "com.superlogical.fs.fs";
 impl crate::layout::FlavorOptions for FsOptions {
     const FLAVOR: &'static str = "com.superlogical.fs.fs";
+}
+/// Types for [`super::BrowserOptions`].
+pub mod browser_options {}
+/// Types for [`super::CancelRead`] (`com.superlogical.fs.cancel_read`).
+pub mod cancel_read {
+    /// The result.
+    pub type Output = crate::wire::Empty;
+}
+/// Types for [`super::ClearFilter`] (`com.superlogical.fs.clear_filter`).
+pub mod clear_filter {
+    /// The result.
+    pub type Output = crate::wire::Empty;
+}
+/// Types for [`super::Close`] (`com.superlogical.fs.close`).
+pub mod close {
+    /// The result.
+    pub type Output = crate::wire::Empty;
+}
+/// Types for [`super::CopyFolderPath`] (`com.superlogical.fs.copy_folder_path`).
+pub mod copy_folder_path {
+    /// The result.
+    pub type Output = crate::wire::Empty;
+}
+/// Types for [`super::CopyPath`] (`com.superlogical.fs.copy_path`).
+pub mod copy_path {
+    /// The result.
+    pub type Output = crate::wire::Empty;
 }
 /// Types for [`super::DownloadBegin`] (`com.superlogical.fs.download_begin`).
 pub mod download_begin {
@@ -95,8 +535,184 @@ pub mod download_begin {
         pub size: i64,
     }
 }
+/// Types for [`super::Drag`] (`com.superlogical.fs.drag`).
+pub mod drag {
+    /// The result.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, Default)]
+    pub struct Output {
+        /// The things that can be dragged from the cell. Left out when there is nothing to drag there. That is not an error.
+        #[serde(
+            default,
+            deserialize_with = "crate::wire::null_as_default",
+            skip_serializing_if = "Vec::is_empty"
+        )]
+        pub items: Vec<crate::api::types::DropItem>,
+    }
+}
+/// Types for [`super::Drop`] (`com.superlogical.fs.drop`).
+pub mod drop {
+    /// The result.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, Default)]
+    pub struct Output {
+        /// The items whose content the target wants, each with the data ref to send it to. Left out when the target needs nothing more.
+        #[serde(
+            default,
+            deserialize_with = "crate::wire::null_as_default",
+            skip_serializing_if = "Vec::is_empty"
+        )]
+        pub send: Vec<crate::api::types::SendItem>,
+    }
+}
+/// Types for [`super::EnterFolder`] (`com.superlogical.fs.enter_folder`).
+pub mod enter_folder {
+    /// The result.
+    pub type Output = crate::wire::Empty;
+}
+/// Types for [`super::Filter`] (`com.superlogical.fs.filter`).
+pub mod filter {
+    /// The result.
+    pub type Output = crate::wire::Empty;
+}
 /// Types for [`super::FsOptions`].
 pub mod fs_options {}
+/// Types for [`super::GoHome`] (`com.superlogical.fs.go_home`).
+pub mod go_home {
+    /// The result.
+    pub type Output = crate::wire::Empty;
+}
+/// Types for [`super::GoParent`] (`com.superlogical.fs.go_parent`).
+pub mod go_parent {
+    /// The result.
+    pub type Output = crate::wire::Empty;
+}
+/// Types for [`super::GoTo`] (`com.superlogical.fs.go_to`).
+pub mod go_to {
+    /// The result.
+    pub type Output = crate::wire::Empty;
+}
+/// Types for [`super::OpenEntry`] (`com.superlogical.fs.open_entry`).
+pub mod open_entry {
+    /// The result.
+    pub type Output = crate::wire::Empty;
+}
+/// Types for [`super::PageDown`] (`com.superlogical.fs.page_down`).
+pub mod page_down {
+    /// The result.
+    pub type Output = crate::wire::Empty;
+}
+/// Types for [`super::PageUp`] (`com.superlogical.fs.page_up`).
+pub mod page_up {
+    /// The result.
+    pub type Output = crate::wire::Empty;
+}
+/// Types for [`super::Reload`] (`com.superlogical.fs.reload`).
+pub mod reload {
+    /// The result.
+    pub type Output = crate::wire::Empty;
+}
+/// Types for [`super::Rename`] (`com.superlogical.fs.rename`).
+pub mod rename {
+    /// The result.
+    pub type Output = crate::wire::Empty;
+}
+/// Types for [`super::SelectFirst`] (`com.superlogical.fs.select_first`).
+pub mod select_first {
+    /// The result.
+    pub type Output = crate::wire::Empty;
+}
+/// Types for [`super::SelectLast`] (`com.superlogical.fs.select_last`).
+pub mod select_last {
+    /// The result.
+    pub type Output = crate::wire::Empty;
+}
+/// Types for [`super::SelectNext`] (`com.superlogical.fs.select_next`).
+pub mod select_next {
+    /// The result.
+    pub type Output = crate::wire::Empty;
+}
+/// Types for [`super::SelectPrevious`] (`com.superlogical.fs.select_previous`).
+pub mod select_previous {
+    /// The result.
+    pub type Output = crate::wire::Empty;
+}
+/// Types for [`super::Selected`] (`com.superlogical.fs.selected`).
+pub mod selected {
+    /// The result.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, Default)]
+    pub struct Output {
+        /// The selected entry. Left out when nothing is selected. It holds at most one entry, but a later version may return several.
+        #[serde(
+            default,
+            deserialize_with = "crate::wire::null_as_default",
+            skip_serializing_if = "Vec::is_empty"
+        )]
+        pub items: Vec<crate::api::fs::selected::Item>,
+    }
+    /// Appears at `com.superlogical.fs.selected#output/items[]`.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, Default)]
+    pub struct Item {
+        /// What the entry is: file, directory, link or other. A device, socket or pipe is other. Treat any other value as other.
+        pub kind: String,
+        /// The entry's file name, such as report.pdf.
+        pub name: String,
+        /// The entry's absolute path on the machine where the block is running. For a link, this is the path of the link itself.
+        pub path: String,
+        /// The media type without parameters, such as application/pdf. A folder has inode/directory. The type comes from the file's name and first bytes, or from the name alone if the file cannot be read or is only in cloud storage. For a link, this is the type of the file or folder it leads to. Left out for kind other, and when it is not known.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub mime: Option<String>,
+        /// The size of the file in bytes. For a link, the size of the file it leads to. Left out for a folder and when it is not known. An empty file has a size of 0.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub size: Option<i64>,
+        /// When the entry last changed. For a link, when the file or folder it leads to last changed. Left out when it is not known.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub modified_at: Option<String>,
+    }
+}
+/// Types for [`super::Shortcuts`] (`com.superlogical.fs.shortcuts`).
+pub mod shortcuts {
+    /// The result.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, Default)]
+    pub struct Output {
+        /// What a person can do in the block now. An action can be listed more than once, with different arguments.
+        #[serde(default, deserialize_with = "crate::wire::null_as_default")]
+        pub actions: Vec<crate::api::fs::shortcuts::Action>,
+    }
+    /// Appears at `com.superlogical.fs.shortcuts#output/actions[]`.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, Default)]
+    pub struct Action {
+        /// The method that performs the action.
+        pub method: String,
+        /// The arguments to call the method with. Left out if the action supplies none, even if the method requires some.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub args: Option<serde_json::Map<String, serde_json::Value>>,
+        /// What the action does, in a few words.
+        pub title: String,
+        /// What the action does, in more detail.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub description: Option<String>,
+        /// A heading that groups related actions.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub category: Option<String>,
+        /// The keys that perform the action now, such as r or ctrl+c.
+        #[serde(
+            default,
+            deserialize_with = "crate::wire::null_as_default",
+            skip_serializing_if = "Vec::is_empty"
+        )]
+        pub keys: Vec<String>,
+        /// True if the action turns something on or off, and it is on now.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub checked: Option<bool>,
+        /// Why the action cannot run now. Left out if it can run.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub disabled_reason: Option<String>,
+    }
+}
+/// Types for [`super::ToggleHidden`] (`com.superlogical.fs.toggle_hidden`).
+pub mod toggle_hidden {
+    /// The result.
+    pub type Output = crate::wire::Empty;
+}
 /// Types for [`super::UploadBegin`] (`com.superlogical.fs.upload_begin`).
 pub mod upload_begin {
     /// The result.
