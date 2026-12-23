@@ -1,5 +1,5 @@
 {
-  "api_revision": 64,
+  "api_revision": 65,
   "ordered_methods": [
     "block.close",
     "block.event",

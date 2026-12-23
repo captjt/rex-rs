@@ -11129,6 +11129,102 @@
       ],
       "methods": [
         {
+          "name": "cancel_read",
+          "description": "Stop loading a folder, and stay in the folder on the screen. The call fails with the error code conflict if no folder is loading. It works only on blocks of the browser flavor. Other blocks answer not_supported.",
+          "invoke": {
+            "method": "com.superlogical.fs.cancel_read"
+          },
+          "args_schema": {
+            "type": "object",
+            "additionalProperties": false
+          },
+          "output_schema": {
+            "type": "object",
+            "additionalProperties": false
+          },
+          "validation_notes": [
+            "Call it as `com.superlogical.fs.cancel_read` with `session_id`, `block_id`, and this method's own arguments under `args`."
+          ]
+        },
+        {
+          "name": "clear_filter",
+          "description": "Remove the filter and show the whole list. The call fails with the error code conflict if the list has no filter. It works only on blocks of the browser flavor. Other blocks answer not_supported.",
+          "invoke": {
+            "method": "com.superlogical.fs.clear_filter"
+          },
+          "args_schema": {
+            "type": "object",
+            "additionalProperties": false
+          },
+          "output_schema": {
+            "type": "object",
+            "additionalProperties": false
+          },
+          "validation_notes": [
+            "Call it as `com.superlogical.fs.clear_filter` with `session_id`, `block_id`, and this method's own arguments under `args`."
+          ]
+        },
+        {
+          "name": "close",
+          "description": "Close the file browser. It works only on blocks of the browser flavor. Other blocks answer not_supported.",
+          "invoke": {
+            "method": "com.superlogical.fs.close"
+          },
+          "args_schema": {
+            "type": "object",
+            "additionalProperties": false
+          },
+          "output_schema": {
+            "type": "object",
+            "additionalProperties": false
+          },
+          "validation_notes": [
+            "Call it as `com.superlogical.fs.close` with `session_id`, `block_id`, and this method's own arguments under `args`."
+          ]
+        },
+        {
+          "name": "copy_folder_path",
+          "description": "Copy the path of the folder on the screen to the clipboard of the person using the browser. It works only on blocks of the browser flavor. Other blocks answer not_supported.",
+          "invoke": {
+            "method": "com.superlogical.fs.copy_folder_path"
+          },
+          "args_schema": {
+            "type": "object",
+            "additionalProperties": false
+          },
+          "output_schema": {
+            "type": "object",
+            "additionalProperties": false
+          },
+          "validation_notes": [
+            "Call it as `com.superlogical.fs.copy_folder_path` with `session_id`, `block_id`, and this method's own arguments under `args`."
+          ]
+        },
+        {
+          "name": "copy_path",
+          "description": "Copy the path of a file or folder to the clipboard of the person using the browser. The path does not have to exist. It works only on blocks of the browser flavor. Other blocks answer not_supported.",
+          "invoke": {
+            "method": "com.superlogical.fs.copy_path"
+          },
+          "args_schema": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string",
+                "description": "The file or folder to use: an absolute path, a path that starts with ~ for the home directory, or a path relative to the folder on the screen. Defaults to the selected item."
+              }
+            },
+            "additionalProperties": false
+          },
+          "output_schema": {
+            "type": "object",
+            "additionalProperties": false
+          },
+          "validation_notes": [
+            "Call it as `com.superlogical.fs.copy_path` with `session_id`, `block_id`, and this method's own arguments under `args`."
+          ]
+        },
+        {
           "name": "download_begin",
           "description": "Find files and directories to send to the client as a tar, and return the ticket for the rex.data.bytes.v1 stream that carries it. The block writes the tar and ends its output; the stream ends with ok once all of it is sent.",
           "invoke": {
@@ -11408,6 +11504,301 @@
           ]
         },
         {
+          "name": "enter_folder",
+          "description": "Show a folder in the browser. Unlike open_entry, this never opens a file. The call returns before the browser has read the folder. It works only on blocks of the browser flavor. Other blocks answer not_supported.",
+          "invoke": {
+            "method": "com.superlogical.fs.enter_folder"
+          },
+          "args_schema": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string",
+                "description": "The file or folder to use: an absolute path, a path that starts with ~ for the home directory, or a path relative to the folder on the screen. Defaults to the selected item."
+              }
+            },
+            "additionalProperties": false
+          },
+          "output_schema": {
+            "type": "object",
+            "additionalProperties": false
+          },
+          "validation_notes": [
+            "Call it as `com.superlogical.fs.enter_folder` with `session_id`, `block_id`, and this method's own arguments under `args`."
+          ]
+        },
+        {
+          "name": "filter",
+          "description": "Show only the items whose names contain the given text. The filter stays until clear_filter is called or the browser shows another folder. The call fails with the error code conflict while another folder is loading, or if the folder on the screen could not be read. It works only on blocks of the browser flavor. Other blocks answer not_supported.",
+          "invoke": {
+            "method": "com.superlogical.fs.filter"
+          },
+          "args_schema": {
+            "type": "object",
+            "properties": {
+              "text": {
+                "type": "string",
+                "description": "The text that a name must contain to stay in the list. Case does not matter. To show every name again, call clear_filter."
+              }
+            },
+            "required": [
+              "text"
+            ],
+            "additionalProperties": false
+          },
+          "output_schema": {
+            "type": "object",
+            "additionalProperties": false
+          },
+          "validation_notes": [
+            "Call it as `com.superlogical.fs.filter` with `session_id`, `block_id`, and this method's own arguments under `args`."
+          ]
+        },
+        {
+          "name": "go_home",
+          "description": "Show the home folder. The call returns before the browser has read the folder. It works only on blocks of the browser flavor. Other blocks answer not_supported.",
+          "invoke": {
+            "method": "com.superlogical.fs.go_home"
+          },
+          "args_schema": {
+            "type": "object",
+            "additionalProperties": false
+          },
+          "output_schema": {
+            "type": "object",
+            "additionalProperties": false
+          },
+          "validation_notes": [
+            "Call it as `com.superlogical.fs.go_home` with `session_id`, `block_id`, and this method's own arguments under `args`."
+          ]
+        },
+        {
+          "name": "go_parent",
+          "description": "Show the parent of the folder on the screen. The call returns before the browser has read the folder. It works only on blocks of the browser flavor. Other blocks answer not_supported.",
+          "invoke": {
+            "method": "com.superlogical.fs.go_parent"
+          },
+          "args_schema": {
+            "type": "object",
+            "additionalProperties": false
+          },
+          "output_schema": {
+            "type": "object",
+            "additionalProperties": false
+          },
+          "validation_notes": [
+            "Call it as `com.superlogical.fs.go_parent` with `session_id`, `block_id`, and this method's own arguments under `args`."
+          ]
+        },
+        {
+          "name": "go_to",
+          "description": "Show a folder. The call returns before the browser has read the folder. If the path is not a folder, the browser stays where it is and shows a message. It works only on blocks of the browser flavor. Other blocks answer not_supported.",
+          "invoke": {
+            "method": "com.superlogical.fs.go_to"
+          },
+          "args_schema": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string",
+                "description": "The folder to show: an absolute path, a path that starts with ~ for the home directory, or a path relative to the folder on the screen."
+              }
+            },
+            "required": [
+              "path"
+            ],
+            "additionalProperties": false
+          },
+          "output_schema": {
+            "type": "object",
+            "additionalProperties": false
+          },
+          "validation_notes": [
+            "Call it as `com.superlogical.fs.go_to` with `session_id`, `block_id`, and this method's own arguments under `args`."
+          ]
+        },
+        {
+          "name": "open_entry",
+          "description": "Open a file or folder, as the Enter key does. A folder is shown in the browser. A file is opened in another block. A device, socket or pipe cannot be opened, so its path is copied to the clipboard instead. The call returns before the folder or file has opened. If that fails, the browser shows a message. Only one file can open at a time, so a call can fail with the error code conflict. It works only on blocks of the browser flavor. Other blocks answer not_supported.",
+          "invoke": {
+            "method": "com.superlogical.fs.open_entry"
+          },
+          "args_schema": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string",
+                "description": "The file or folder to use: an absolute path, a path that starts with ~ for the home directory, or a path relative to the folder on the screen. Defaults to the selected item."
+              }
+            },
+            "additionalProperties": false
+          },
+          "output_schema": {
+            "type": "object",
+            "additionalProperties": false
+          },
+          "validation_notes": [
+            "Call it as `com.superlogical.fs.open_entry` with `session_id`, `block_id`, and this method's own arguments under `args`."
+          ]
+        },
+        {
+          "name": "page_down",
+          "description": "Move the selection down one page. It works only on blocks of the browser flavor. Other blocks answer not_supported.",
+          "invoke": {
+            "method": "com.superlogical.fs.page_down"
+          },
+          "args_schema": {
+            "type": "object",
+            "additionalProperties": false
+          },
+          "output_schema": {
+            "type": "object",
+            "additionalProperties": false
+          },
+          "validation_notes": [
+            "Call it as `com.superlogical.fs.page_down` with `session_id`, `block_id`, and this method's own arguments under `args`."
+          ]
+        },
+        {
+          "name": "page_up",
+          "description": "Move the selection up one page. It works only on blocks of the browser flavor. Other blocks answer not_supported.",
+          "invoke": {
+            "method": "com.superlogical.fs.page_up"
+          },
+          "args_schema": {
+            "type": "object",
+            "additionalProperties": false
+          },
+          "output_schema": {
+            "type": "object",
+            "additionalProperties": false
+          },
+          "validation_notes": [
+            "Call it as `com.superlogical.fs.page_up` with `session_id`, `block_id`, and this method's own arguments under `args`."
+          ]
+        },
+        {
+          "name": "reload",
+          "description": "Read the folder on the screen again. The call returns before the browser has read the folder. It works only on blocks of the browser flavor. Other blocks answer not_supported.",
+          "invoke": {
+            "method": "com.superlogical.fs.reload"
+          },
+          "args_schema": {
+            "type": "object",
+            "additionalProperties": false
+          },
+          "output_schema": {
+            "type": "object",
+            "additionalProperties": false
+          },
+          "validation_notes": [
+            "Call it as `com.superlogical.fs.reload` with `session_id`, `block_id`, and this method's own arguments under `args`."
+          ]
+        },
+        {
+          "name": "rename",
+          "description": "Rename a file, folder or link. This never replaces another item. The call returns before the rename has finished, and the browser then shows whether it worked. The call fails with the error code conflict if too many earlier renames are still waiting for the disk. It works only on blocks of the browser flavor. Other blocks answer not_supported.",
+          "invoke": {
+            "method": "com.superlogical.fs.rename"
+          },
+          "args_schema": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "description": "The new name. This is a name and not a path, so it cannot move the item to another folder."
+              },
+              "path": {
+                "type": "string",
+                "description": "The file or folder to rename: an absolute path, a path that starts with ~ for the home directory, or a path relative to the folder on the screen. Defaults to the selected item."
+              }
+            },
+            "required": [
+              "name"
+            ],
+            "additionalProperties": false
+          },
+          "output_schema": {
+            "type": "object",
+            "additionalProperties": false
+          },
+          "validation_notes": [
+            "Call it as `com.superlogical.fs.rename` with `session_id`, `block_id`, and this method's own arguments under `args`."
+          ]
+        },
+        {
+          "name": "select_first",
+          "description": "Select the first item in the list. It works only on blocks of the browser flavor. Other blocks answer not_supported.",
+          "invoke": {
+            "method": "com.superlogical.fs.select_first"
+          },
+          "args_schema": {
+            "type": "object",
+            "additionalProperties": false
+          },
+          "output_schema": {
+            "type": "object",
+            "additionalProperties": false
+          },
+          "validation_notes": [
+            "Call it as `com.superlogical.fs.select_first` with `session_id`, `block_id`, and this method's own arguments under `args`."
+          ]
+        },
+        {
+          "name": "select_last",
+          "description": "Select the last item in the list. It works only on blocks of the browser flavor. Other blocks answer not_supported.",
+          "invoke": {
+            "method": "com.superlogical.fs.select_last"
+          },
+          "args_schema": {
+            "type": "object",
+            "additionalProperties": false
+          },
+          "output_schema": {
+            "type": "object",
+            "additionalProperties": false
+          },
+          "validation_notes": [
+            "Call it as `com.superlogical.fs.select_last` with `session_id`, `block_id`, and this method's own arguments under `args`."
+          ]
+        },
+        {
+          "name": "select_next",
+          "description": "Select the next item in the list. It works only on blocks of the browser flavor. Other blocks answer not_supported.",
+          "invoke": {
+            "method": "com.superlogical.fs.select_next"
+          },
+          "args_schema": {
+            "type": "object",
+            "additionalProperties": false
+          },
+          "output_schema": {
+            "type": "object",
+            "additionalProperties": false
+          },
+          "validation_notes": [
+            "Call it as `com.superlogical.fs.select_next` with `session_id`, `block_id`, and this method's own arguments under `args`."
+          ]
+        },
+        {
+          "name": "select_previous",
+          "description": "Select the previous item in the list. It works only on blocks of the browser flavor. Other blocks answer not_supported.",
+          "invoke": {
+            "method": "com.superlogical.fs.select_previous"
+          },
+          "args_schema": {
+            "type": "object",
+            "additionalProperties": false
+          },
+          "output_schema": {
+            "type": "object",
+            "additionalProperties": false
+          },
+          "validation_notes": [
+            "Call it as `com.superlogical.fs.select_previous` with `session_id`, `block_id`, and this method's own arguments under `args`."
+          ]
+        },
+        {
           "name": "selected",
           "description": "Return the file, folder or link that is selected in a file browser, with its path, type, size and modification time. The call never downloads a file from cloud storage. It works only on blocks of the browser flavor. Other blocks answer not_supported.",
           "invoke": {
@@ -11470,6 +11861,102 @@
           },
           "validation_notes": [
             "Call it as `com.superlogical.fs.selected` with `session_id`, `block_id`, and this method's own arguments under `args`."
+          ]
+        },
+        {
+          "name": "shortcuts",
+          "description": "List what a person can do in the block now, and the keys for it.",
+          "invoke": {
+            "method": "com.superlogical.fs.shortcuts"
+          },
+          "args_schema": {
+            "type": "object",
+            "additionalProperties": false
+          },
+          "output_schema": {
+            "type": "object",
+            "properties": {
+              "actions": {
+                "type": [
+                  "null",
+                  "array"
+                ],
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "method": {
+                      "type": "string",
+                      "description": "The method that performs the action."
+                    },
+                    "args": {
+                      "type": "object",
+                      "description": "The arguments to call the method with. Left out if the action supplies none, even if the method requires some."
+                    },
+                    "title": {
+                      "type": "string",
+                      "description": "What the action does, in a few words."
+                    },
+                    "description": {
+                      "type": "string",
+                      "description": "What the action does, in more detail."
+                    },
+                    "category": {
+                      "type": "string",
+                      "description": "A heading that groups related actions."
+                    },
+                    "keys": {
+                      "type": [
+                        "null",
+                        "array"
+                      ],
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "The keys that perform the action now, such as r or ctrl+c."
+                    },
+                    "checked": {
+                      "type": "boolean",
+                      "description": "True if the action turns something on or off, and it is on now."
+                    },
+                    "disabled_reason": {
+                      "type": "string",
+                      "description": "Why the action cannot run now. Left out if it can run."
+                    }
+                  },
+                  "required": [
+                    "method",
+                    "title"
+                  ],
+                  "additionalProperties": false
+                },
+                "description": "What a person can do in the block now. An action can be listed more than once, with different arguments."
+              }
+            },
+            "required": [
+              "actions"
+            ],
+            "additionalProperties": false
+          },
+          "validation_notes": [
+            "Call it as `com.superlogical.fs.shortcuts` with `session_id`, `block_id`, and this method's own arguments under `args`."
+          ]
+        },
+        {
+          "name": "toggle_hidden",
+          "description": "Show the items whose names start with a dot, or hide them if they are shown. It works only on blocks of the browser flavor. Other blocks answer not_supported.",
+          "invoke": {
+            "method": "com.superlogical.fs.toggle_hidden"
+          },
+          "args_schema": {
+            "type": "object",
+            "additionalProperties": false
+          },
+          "output_schema": {
+            "type": "object",
+            "additionalProperties": false
+          },
+          "validation_notes": [
+            "Call it as `com.superlogical.fs.toggle_hidden` with `session_id`, `block_id`, and this method's own arguments under `args`."
           ]
         },
         {
