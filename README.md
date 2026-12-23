@@ -55,9 +55,9 @@ after itself.
 | `rex::Client` | The control connection: typed calls, raw calls, events with sequence numbers, reconnecting. |
 | `rex::blocks` | Create a block from a flavor's options, on this server or one of its hosts; describe a block; wait out a block plugin that's down. |
 | `rex::layout` | Window layouts: trees of blocks and splits for `session.create`, `session.new_window`, `session.new_split` and `session.new_layer`. |
-| `rex::Terminal` | Drive one terminal: type, paste, and press keys in one write, read the screen, wait for text, a line, quiet, or the program's exit. |
+| `rex::Terminal` | Drive one terminal, or another block with a terminal interface, such as a file browser or a plugin's block: type, paste, and press keys in one write, read the screen, wait for text, a line, quiet, or the program's exit. |
 | `rex::data` | Data connections: the terminal stream (with Rex's own messages split out), which terminals, file viewers and file browsers serve, and byte streams. Streams resume after a dropped connection without losing or repeating bytes. |
-| `rex::files` | Download and upload single files through a terminal, or files and directories as tar archives through a filesystem block. Drive a file browser: read its selection and drag files out of it. |
+| `rex::files` | Download and upload single files through a terminal, or files and directories as tar archives through a filesystem block. Drive a file browser: move through folders, select, filter, rename and open items, and drag files out of it. |
 | `rex::open` | Open files and directories in the block that suits their type, and drive a file viewer. |
 | `rex::dnd` | Drag and drop between blocks: from a file browser into a terminal or a viewer, with paths on one machine and the content across machines. |
 | `rex::tunnel` | Forward TCP connections through the server in either direction. |

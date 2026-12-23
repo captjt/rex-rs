@@ -15,7 +15,7 @@
 use rex::api::{self, events::ServerEvent, events::SessionEvent, terminal as t};
 use rex::data::{TerminalChunk, TerminalStream};
 use rex::dnd::Cell;
-use rex::files::{FileBrowser, Fs, TarSummary};
+use rex::files::{FileBrowser, Fs, Select, TarSummary};
 use rex::layout::Layout;
 use rex::open::{Item, Viewer};
 use rex::tunnel::{self, Listen, Target};
@@ -264,10 +264,15 @@ async fn files_open_in_viewers_drawn_as_terminals() {
         assert!(info.draws_as_terminal() && info.accepts_drop("file"), "{info:?}");
         client.wait_until_available(&opened.block, T).await.unwrap();
 
-        // The viewer serves the terminal stream, though it has none of a terminal's methods.
+        // The viewer serves the terminal stream, and a terminal's methods under its own name,
+        // which a handle that doesn't know the creator finds.
         let viewer = Viewer::new(client.clone(), opened.block);
         read_until(&mut viewer.stream().await.unwrap(), "viewer-live-42").await;
+        let screen = Terminal::new(client.clone(), viewer.block().clone());
+        screen.wait_for_text("viewer-live-42", T).await.unwrap();
+        assert!(screen.call(t::Size {}).await.unwrap().columns > 0);
         assert!(viewer.show([Item::file(format!("{dir}/other.txt"))], 0).await.unwrap());
+        viewer.terminal().wait_for_text("another", T).await.unwrap();
 
         // A file browser and a microphone, whose results decode whether or not the machine has
         // the microphone driver.
@@ -281,6 +286,56 @@ async fn files_open_in_viewers_drawn_as_terminals() {
         let listed = client.call(api::session::ListBlocks { session_id: session_id.clone() }).await.unwrap();
         assert_eq!(listed.blocks.len(), 4, "{listed:?}");
         remove_server_dir(&term, &dir, &["note.txt", "other.txt"], &[]).await;
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn file_browsers_move_filter_and_rename() {
+    live_test!();
+    with_session(Layout::shell(), |client, session_id, blocks| async move {
+        let shell = Terminal::new(client.clone(), BlockRef::new(&session_id, &blocks[0]));
+        let setup = "mkdir sub && touch sub/inner.txt alpha.txt beta.txt .dotted";
+        let dir = make_server_dir(&shell, setup).await;
+        let browser = FileBrowser::open(&client, &session_id, Some(&dir)).await.unwrap();
+        // Nothing has opened the browser's stream, so it isn't running yet.
+        let err = browser.select(Select::Last).await.unwrap_err();
+        assert_eq!(err.code(), Some(&rex::ErrorCode::Conflict), "{err}");
+
+        let _running = browser.stream().await.unwrap();
+        let screen = browser.terminal();
+        screen.wait_for_text("beta.txt", T).await.unwrap();
+        let selected = || async { browser.selected().await.unwrap().map(|i| i.name) };
+        browser.select(Select::Last).await.unwrap();
+        assert_eq!(selected().await.as_deref(), Some("beta.txt"));
+        browser.select(Select::Previous).await.unwrap();
+        assert_eq!(selected().await.as_deref(), Some("alpha.txt"));
+
+        browser.filter("BETA").await.unwrap();
+        screen.wait_for(T, |s| s.contains("beta.txt") && !s.contains("alpha.txt")).await.unwrap();
+        browser.clear_filter().await.unwrap();
+        browser.toggle_hidden().await.unwrap();
+        screen.wait_for(T, |s| s.contains("alpha.txt") && s.contains(".dotted")).await.unwrap();
+
+        browser.rename(Some("beta.txt"), "gamma.txt").await.unwrap();
+        screen.wait_for_text("Renamed beta.txt to gamma.txt", T).await.unwrap();
+        // A taken name is reported on the browser's screen, and replaces nothing.
+        browser.rename(Some("gamma.txt"), "alpha.txt").await.unwrap();
+        screen.wait_for_text("Could not rename", T).await.unwrap();
+
+        browser.go_to("sub").await.unwrap();
+        screen.wait_for_text("inner.txt", T).await.unwrap();
+        browser.go_parent().await.unwrap();
+        screen.wait_for_text("gamma.txt", T).await.unwrap();
+        assert_eq!(selected().await.as_deref(), Some("sub"));
+        // The same through the keys a person would press.
+        screen.press("enter").await.unwrap();
+        screen.wait_for_text("inner.txt", T).await.unwrap();
+
+        let shortcuts = browser.shortcuts().await.unwrap();
+        assert!(shortcuts.iter().any(|s| s.method == "go_parent" && !s.keys.is_empty()), "{shortcuts:?}");
+        browser.close().await.unwrap();
+        remove_server_dir(&shell, &dir, &["sub/inner.txt", "alpha.txt", "gamma.txt", ".dotted"], &["sub"]).await;
     })
     .await;
 }

@@ -2,7 +2,7 @@
 
 ## 0.2.0 (unreleased)
 
-Generated from Rex 1.1.0-preview.2 (API revision 64). A server must speak revision 64, so this
+Generated from Rex 1.1.0-preview.3 (API revision 65). A server must speak revision 65, so this
 version doesn't connect to Rex 1.0.1; use 0.1 with it.
 
 - New blocks: file browsers (`com.superlogical.fs.browser`), file viewers
@@ -24,7 +24,13 @@ version doesn't connect to Rex 1.0.1; use 0.1 with it.
   starting or down.
 - `rex::open`: `Client::open_items` opens files and directories in the block that suits their
   type, and `Viewer` drives a file viewer.
-- `rex::files::FileBrowser` drives a file browser: its selection, and dragging files out of it.
+- `Terminal` drives any block with a terminal interface, not only terminals: file browsers, file
+  viewers, and blocks from plugins. It finds the block's creator the first time the block refuses
+  a terminal's method, or takes it from `Terminal::with_creator`. `Terminal::call` calls the
+  terminal methods that have no helper.
+- `rex::files::FileBrowser` drives a file browser: move through folders, select, filter, rename
+  and open items, list its shortcuts, and drag files out of it. `FileBrowser::terminal` and
+  `Viewer::terminal` read their screens and press their keys.
 - `rex::dnd` drags and drops between blocks. On one machine the target gets the paths; across
   machines, or with `Drag::copy_content`, the content is relayed from the source block to the
   target as a tar archive.

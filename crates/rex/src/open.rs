@@ -9,6 +9,8 @@ use crate::api::{self, types::Direction, viewer as v};
 use crate::client::{BlockRef, Client};
 use crate::data::TerminalStream;
 use crate::error::{Error, Result};
+use crate::method::BlockMethod;
+use crate::terminal::Terminal;
 
 /// A file or directory to open, named by its absolute path on the server's machine.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -172,8 +174,8 @@ impl Client {
 
 /// A file viewer block (`com.superlogical.viewer.file`).
 ///
-/// A viewer draws from the terminal stream, so read what it shows with [`Viewer::stream`]. It
-/// has none of a terminal's methods, so [`crate::Terminal`] doesn't work on it.
+/// A viewer has a terminal interface: read what it shows and press its keys with
+/// [`Viewer::terminal`], or draw it from [`Viewer::stream`].
 #[derive(Debug, Clone)]
 pub struct Viewer {
     client: Client,
@@ -204,6 +206,11 @@ impl Viewer {
         let items = items.into_iter().map(|i| i.to_viewer()).collect();
         let out = self.client.call_block(&self.block, v::Open { items, index: Some(index as i64) }).await?;
         Ok(out.declined != Some(true))
+    }
+
+    /// The viewer's terminal interface, to read its screen and press its keys.
+    pub fn terminal(&self) -> Terminal {
+        Terminal::with_creator(self.client.clone(), self.block.clone(), <v::Open as BlockMethod>::CREATOR)
     }
 
     /// Opens the stream the viewer draws to. The client must be attached to the session.

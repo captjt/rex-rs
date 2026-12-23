@@ -4,13 +4,14 @@
 //!   relative paths resolved in the terminal's working directory.
 //! - [`Fs`] moves files and directories as tar archives through a filesystem block
 //!   (`com.superlogical.fs.fs`).
-//! - [`FileBrowser`] drives a file browser block (`com.superlogical.fs.browser`): read its
-//!   selection, and drag files out of it.
+//! - [`FileBrowser`] drives a file browser block (`com.superlogical.fs.browser`): move through
+//!   folders, select, filter, rename and open items, and drag files out of it.
 
 use crate::api::{self, fs as f, terminal as t};
 use crate::client::{BlockRef, Client};
 use crate::data::bytes::{BytesStream, new_ref};
 use crate::error::Result;
+use crate::method::BlockMethod;
 use crate::terminal::Terminal;
 
 /// A downloaded file.
@@ -163,8 +164,26 @@ impl Fs {
 /// A file browser block (`com.superlogical.fs.browser`), which lists a directory for a person to
 /// move through, open files from, and drag files out of.
 ///
-/// A browser draws from the terminal stream, and only once something has opened that stream:
-/// open [`FileBrowser::stream`], or show it in Rex.app, before you [`FileBrowser::drag`] from it.
+/// A browser runs only once something has opened its terminal stream: open
+/// [`FileBrowser::stream`] and keep it, or show the browser in Rex.app. Until then it has no
+/// selection and nothing to [`FileBrowser::drag`], and its actions, such as
+/// [`FileBrowser::go_to`], fail with [`ErrorCode::Conflict`](crate::ErrorCode).
+///
+/// An action that reads the disk returns before it finishes, and one that fails after that says
+/// so only on the browser's screen. Wait for the screen to show the result with
+/// [`FileBrowser::terminal`]:
+///
+/// ```no_run
+/// # async fn demo(client: rex::Client, session_id: &str) -> rex::Result<()> {
+/// use std::time::Duration;
+/// let browser = rex::files::FileBrowser::open(&client, session_id, None).await?;
+/// let _running = browser.stream().await?;
+/// browser.go_to("/var/log").await?;
+/// browser.terminal().wait_for_text("/var/log", Duration::from_secs(5)).await?;
+/// browser.filter("system").await?;
+/// println!("{:?}", browser.selected().await?);
+/// # Ok(()) }
+/// ```
 #[derive(Debug, Clone)]
 pub struct FileBrowser {
     client: Client,
@@ -198,10 +217,111 @@ impl FileBrowser {
         Ok(self.client.call_block(&self.block, f::Selected {}).await?.items.into_iter().next())
     }
 
+    /// Shows a folder: an absolute path, one that starts with `~`, or one relative to the folder
+    /// shown. If it isn't a folder, the browser stays where it is and says so on its screen.
+    pub async fn go_to(&self, path: impl Into<String>) -> Result<()> {
+        self.act(f::GoTo { path: path.into() }).await
+    }
+
+    /// Shows the home folder.
+    pub async fn go_home(&self) -> Result<()> {
+        self.act(f::GoHome {}).await
+    }
+
+    /// Shows the parent of the folder shown, and selects the folder it came from.
+    pub async fn go_parent(&self) -> Result<()> {
+        self.act(f::GoParent {}).await
+    }
+
+    /// Shows a folder, or the selected one without a path. Unlike [`FileBrowser::open_entry`],
+    /// this never opens a file.
+    pub async fn enter_folder(&self, path: Option<&str>) -> Result<()> {
+        self.act(f::EnterFolder { path: path.map(str::to_owned) }).await
+    }
+
+    /// Opens a file or folder, or the selected one without a path, as Enter does: a folder in the
+    /// browser, and a file in another block. Only one file can open at a time; another call
+    /// meanwhile fails with [`ErrorCode::Conflict`](crate::ErrorCode).
+    pub async fn open_entry(&self, path: Option<&str>) -> Result<()> {
+        self.act(f::OpenEntry { path: path.map(str::to_owned) }).await
+    }
+
+    /// Reads the folder shown again.
+    pub async fn reload(&self) -> Result<()> {
+        self.act(f::Reload {}).await
+    }
+
+    /// Stops loading a folder, and stays in the one shown. Fails with
+    /// [`ErrorCode::Conflict`](crate::ErrorCode) if none is loading.
+    pub async fn cancel_read(&self) -> Result<()> {
+        self.act(f::CancelRead {}).await
+    }
+
+    /// Renames a file, folder or link, or the selected one without a path. `name` is a name, not
+    /// a path. It never replaces another item: if the name is taken, the browser says so on its
+    /// screen.
+    pub async fn rename(&self, path: Option<&str>, name: impl Into<String>) -> Result<()> {
+        self.act(f::Rename { path: path.map(str::to_owned), name: name.into() }).await
+    }
+
+    /// Lists only the items whose names contain `text`, ignoring case, until
+    /// [`FileBrowser::clear_filter`] or a move to another folder.
+    pub async fn filter(&self, text: impl Into<String>) -> Result<()> {
+        self.act(f::Filter { text: text.into() }).await
+    }
+
+    /// Lists every item again. Fails with [`ErrorCode::Conflict`](crate::ErrorCode) if there is no
+    /// filter.
+    pub async fn clear_filter(&self) -> Result<()> {
+        self.act(f::ClearFilter {}).await
+    }
+
+    /// Lists the items whose names start with a dot, or hides them if they are listed.
+    pub async fn toggle_hidden(&self) -> Result<()> {
+        self.act(f::ToggleHidden {}).await
+    }
+
+    /// Moves the selection.
+    pub async fn select(&self, to: Select) -> Result<()> {
+        match to {
+            Select::First => self.act(f::SelectFirst {}).await,
+            Select::Last => self.act(f::SelectLast {}).await,
+            Select::Next => self.act(f::SelectNext {}).await,
+            Select::Previous => self.act(f::SelectPrevious {}).await,
+            Select::PageDown => self.act(f::PageDown {}).await,
+            Select::PageUp => self.act(f::PageUp {}).await,
+        }
+    }
+
+    /// Copies the path of a file or folder, or of the selected one without a path, to the
+    /// clipboard of the person using the browser.
+    pub async fn copy_path(&self, path: Option<&str>) -> Result<()> {
+        self.act(f::CopyPath { path: path.map(str::to_owned) }).await
+    }
+
+    /// Copies the path of the folder shown to the clipboard of the person using the browser.
+    pub async fn copy_folder_path(&self) -> Result<()> {
+        self.act(f::CopyFolderPath {}).await
+    }
+
+    /// What a person can do in the browser now, and the keys for it.
+    pub async fn shortcuts(&self) -> Result<Vec<f::shortcuts::Action>> {
+        Ok(self.client.call_block(&self.block, f::Shortcuts {}).await?.actions)
+    }
+
+    async fn act<M: BlockMethod>(&self, args: M) -> Result<()> {
+        self.client.call_block(&self.block, args).await.map(|_| ())
+    }
+
     /// What can be dragged from the cell at `at`, counted from 0 at the block's top left. Drop it
     /// on another block with [`Drag::drop_on`](crate::dnd::Drag::drop_on).
     pub async fn drag(&self, at: crate::dnd::Cell) -> Result<crate::dnd::Drag> {
         crate::dnd::drag(&self.client, &self.block, at).await
+    }
+
+    /// The browser's terminal interface, to read its screen and press its keys.
+    pub fn terminal(&self) -> Terminal {
+        Terminal::with_creator(self.client.clone(), self.block.clone(), <f::Selected as BlockMethod>::CREATOR)
     }
 
     /// Opens the stream the browser draws to. The client must be attached to the session.
@@ -220,4 +340,21 @@ impl FileBrowser {
             .await
             .map(|_| ())
     }
+}
+
+/// Where [`FileBrowser::select`] moves the selection.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Select {
+    /// To the first item.
+    First,
+    /// To the last item.
+    Last,
+    /// Down one item.
+    Next,
+    /// Up one item.
+    Previous,
+    /// Down one page.
+    PageDown,
+    /// Up one page.
+    PageUp,
 }

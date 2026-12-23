@@ -7,10 +7,10 @@ use common::assert_requests_valid;
 use rex::api::events::{BlockAvailabilityChanged, BlockClosed, SessionEvent};
 use rex::api::{self, terminal::ShellOptions, types::Availability};
 use rex::dnd::{self, Cell, DropItem};
-use rex::files::FileBrowser;
+use rex::files::{FileBrowser, Select};
 use rex::open::{Item, Viewer};
 use rex::testing::MockServer;
-use rex::{BlockRef, ErrorCode};
+use rex::{BlockRef, ErrorCode, Terminal};
 use serde_json::{Value, json};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -210,6 +210,159 @@ async fn open_items_and_viewers() {
     assert_eq!(viewer.block(), &BlockRef::new("session:1", "block:2"));
     let shown = viewer.show([Item::file("/r/notes").name("notes").mime("text/markdown")], 0).await.unwrap();
     assert!(!shown, "the viewer declined");
+    assert_requests_valid(&server);
+}
+
+fn methods(server: &MockServer) -> Vec<String> {
+    server.requests().into_iter().map(|r| r.method).collect()
+}
+
+#[tokio::test]
+async fn a_terminal_handle_finds_the_name_another_creators_block_answers_to() {
+    let server = MockServer::start().await;
+    server.on("session.describe_block", |p| {
+        Ok(json!({"block": {
+            "block_id": p["block_id"], "label": "b", "creator_name": "com.example.table", "placement": "placed",
+            "ui": ["terminal"],
+        }}))
+    });
+    let refusal = "com.superlogical.terminal.format is for com.superlogical.terminal blocks";
+    server.fail("com.superlogical.terminal.format", ErrorCode::Conflict, 409, refusal);
+    server.reply("com.example.table.format", json!({"content": "a table"}));
+    server.on("com.example.table.input", |p| {
+        assert_eq!(p["args"], json!({"parts": [{"key": "down"}]}));
+        Ok(json!({"bytes_written": 3}))
+    });
+    server.reply(
+        "com.example.table.size",
+        json!({"columns": 80, "rows": 24, "cell_width_px": 8, "cell_height_px": 16, "desired": []}),
+    );
+    let client = server.client().await.unwrap();
+    let block = BlockRef::new("session:1", "block:1");
+
+    let term = Terminal::new(client.clone(), block.clone());
+    let clone = term.clone();
+    assert_eq!(term.text().await.unwrap(), "a table");
+    // The creator is looked up once, and clones share it.
+    term.press("down").await.unwrap();
+    assert_eq!(clone.call(api::terminal::Size {}).await.unwrap().columns, 80);
+    assert_eq!(
+        methods(&server),
+        [
+            "com.superlogical.terminal.format",
+            "session.describe_block",
+            "com.example.table.format",
+            "com.example.table.input",
+            "com.example.table.size",
+        ]
+    );
+
+    // With the creator given, nothing is looked up.
+    let known = Terminal::with_creator(client, block, "com.example.table");
+    assert_eq!(known.text().await.unwrap(), "a table");
+    assert_eq!(methods(&server)[5..], ["com.example.table.format"]);
+    assert_requests_valid(&server);
+}
+
+#[tokio::test]
+async fn a_conflict_that_isnt_about_the_creator_is_returned_as_it_is() {
+    let server = MockServer::start().await;
+    server.fail("com.superlogical.terminal.format", ErrorCode::Conflict, 409, "stream is not attached");
+    let client = server.client().await.unwrap();
+    let conflicts = |err: rex::Error| {
+        assert_eq!(err.code(), Some(&ErrorCode::Conflict), "{err}");
+        assert!(err.to_string().contains("stream is not attached"), "{err}");
+    };
+    let term = Terminal::new(client, BlockRef::new("session:1", "block:1"));
+    // The block can't be described either.
+    server.fail("session.describe_block", ErrorCode::Conflict, 409, "another message");
+    conflicts(term.text().await.unwrap_err());
+    // It's a terminal after all.
+    describe(&server, &[("block:1", "com.superlogical.terminal", "h1")]);
+    conflicts(term.text().await.unwrap_err());
+    // It has no terminal interface.
+    server.reply(
+        "session.describe_block",
+        json!({"block": {
+            "block_id": "block:1", "label": "b", "creator_name": "com.superlogical.tunnel", "placement": "detached",
+        }}),
+    );
+    conflicts(term.text().await.unwrap_err());
+    assert!(methods(&server).iter().all(|m| !m.starts_with("com.superlogical.tunnel")));
+}
+
+#[tokio::test]
+async fn browsers_and_viewers_answer_to_their_own_terminal_methods() {
+    let server = MockServer::start().await;
+    server.reply("com.superlogical.fs.format", json!({"content": "a folder"}));
+    server.reply("com.superlogical.viewer.format", json!({"content": "a file"}));
+    let client = server.client().await.unwrap();
+    let block = BlockRef::new("session:1", "block:1");
+    assert_eq!(FileBrowser::new(client.clone(), block.clone()).terminal().text().await.unwrap(), "a folder");
+    assert_eq!(Viewer::new(client, block).terminal().text().await.unwrap(), "a file");
+    assert_eq!(methods(&server), ["com.superlogical.fs.format", "com.superlogical.viewer.format"]);
+}
+
+#[tokio::test]
+async fn file_browser_actions_send_their_arguments() {
+    let server = MockServer::start().await;
+    let expected = [
+        ("go_to", json!({"path": "~/src"})),
+        ("go_home", json!({})),
+        ("go_parent", json!({})),
+        ("enter_folder", json!({})),
+        ("open_entry", json!({"path": "a.txt"})),
+        ("reload", json!({})),
+        ("cancel_read", json!({})),
+        ("rename", json!({"path": "a.txt", "name": "b.txt"})),
+        ("rename", json!({"name": "c.txt"})),
+        ("filter", json!({"text": "log"})),
+        ("clear_filter", json!({})),
+        ("toggle_hidden", json!({})),
+        ("select_first", json!({})),
+        ("select_last", json!({})),
+        ("select_next", json!({})),
+        ("select_previous", json!({})),
+        ("page_down", json!({})),
+        ("page_up", json!({})),
+        ("copy_path", json!({})),
+        ("copy_folder_path", json!({})),
+    ];
+    for (method, _) in &expected {
+        server.reply(&format!("com.superlogical.fs.{method}"), json!({}));
+    }
+    server.reply(
+        "com.superlogical.fs.shortcuts",
+        json!({"actions": [{"method": "open_entry", "title": "Open", "keys": ["enter"]}]}),
+    );
+    let client = server.client().await.unwrap();
+    let browser = FileBrowser::new(client, BlockRef::new("session:1", "block:1"));
+
+    browser.go_to("~/src").await.unwrap();
+    browser.go_home().await.unwrap();
+    browser.go_parent().await.unwrap();
+    browser.enter_folder(None).await.unwrap();
+    browser.open_entry(Some("a.txt")).await.unwrap();
+    browser.reload().await.unwrap();
+    browser.cancel_read().await.unwrap();
+    browser.rename(Some("a.txt"), "b.txt").await.unwrap();
+    browser.rename(None, "c.txt").await.unwrap();
+    browser.filter("log").await.unwrap();
+    browser.clear_filter().await.unwrap();
+    browser.toggle_hidden().await.unwrap();
+    for to in [Select::First, Select::Last, Select::Next, Select::Previous, Select::PageDown, Select::PageUp] {
+        browser.select(to).await.unwrap();
+    }
+    browser.copy_path(None).await.unwrap();
+    browser.copy_folder_path().await.unwrap();
+    let sent: Vec<(String, Value)> =
+        server.requests().into_iter().map(|r| (r.method, r.payload["args"].clone())).collect();
+    let expected: Vec<(String, Value)> =
+        expected.into_iter().map(|(m, args)| (format!("com.superlogical.fs.{m}"), args)).collect();
+    assert_eq!(sent, expected);
+
+    let shortcuts = browser.shortcuts().await.unwrap();
+    assert_eq!((shortcuts[0].method.as_str(), shortcuts[0].keys[0].as_str()), ("open_entry", "enter"));
     assert_requests_valid(&server);
 }
 
