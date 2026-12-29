@@ -8,7 +8,7 @@ use rex::api::events::{BlockAvailabilityChanged, BlockClosed, SessionEvent};
 use rex::api::{self, terminal::ShellOptions, types::Availability};
 use rex::dnd::{self, Cell, DropItem};
 use rex::files::{FileBrowser, Select};
-use rex::open::{Item, Viewer};
+use rex::open::{Item, Scroll as ViewerScroll, Select as ViewerSelect, Viewer};
 use rex::testing::MockServer;
 use rex::{BlockRef, ErrorCode, Terminal};
 use serde_json::{Value, json};
@@ -53,6 +53,83 @@ async fn new_block_sends_its_label_host_and_options() {
     let options = ShellOptions { cwd: Some("/src".into()), ..Default::default() };
     let block = client.new_block("session:1", options).label("build").host("host:01").create().await.unwrap();
     assert_eq!(block, BlockRef::new("session:1", "block:2"));
+    assert_requests_valid(&server);
+}
+
+#[tokio::test]
+async fn plugin_blocks_can_be_discovered_created_and_restarted() {
+    let server = MockServer::start().await;
+    server.reply(
+        "block_creator.list",
+        json!({
+            "generation": 2,
+            "creators": [
+                {
+                    "name": "com.example.notes",
+                    "title": "Notes",
+                    "description": "A scratchpad block.",
+                    "plugin": "notes",
+                    "flavors": [{
+                        "name": "pad",
+                        "flavor": "com.example.notes.pad",
+                        "title": "Pad",
+                        "description": "One note.",
+                        "ui": ["terminal"],
+                        "drag": true,
+                        "drop": ["text/plain"]
+                    }],
+                    "api": {
+                        "methods": {
+                            "save": {
+                                "description": "Save the note.",
+                                "action": {"title": "Save", "category": "Notes"}
+                            }
+                        },
+                        "keys": [{"key": "ctrl+s", "action": "save", "title": "Save"}]
+                    }
+                }
+            ]
+        }),
+    );
+    server.on("session.new_block", |p| {
+        assert_eq!(p["flavor"], "com.example.notes.pad");
+        assert_eq!(p["label"], "todo");
+        assert_eq!(p["options"], json!({"file": "todo.md"}));
+        Ok(json!({"block_id": "block:9", "revision": 2}))
+    });
+    server.on("server.plugin_restart", |p| {
+        if p["name"] == "notes" {
+            Ok(json!({}))
+        } else {
+            Err(rex::ApiError { code: ErrorCode::PluginNotFound, message: "no such plugin".into(), status: 404 })
+        }
+    });
+
+    let client = server.client().await.unwrap();
+    let listed = client.block_creators().await.unwrap();
+    assert_eq!(listed.generation, Some(2));
+    let creator = &listed.creators[0];
+    assert!(creator.is_plugin());
+    assert!(creator.is_available());
+    assert_eq!(creator.api.keys[0].key, "ctrl+s");
+    assert_eq!(creator.api.methods["save"].action.as_ref().unwrap().title, "Save");
+    let flavor = &creator.flavors[0];
+    assert!(flavor.draws_as_terminal());
+    assert!(flavor.can_drag());
+    assert!(flavor.accepts_drop("text/plain"));
+
+    let block = client
+        .new_block_flavor("session:1", &flavor.flavor, json!({"file": "todo.md"}))
+        .label("todo")
+        .create()
+        .await
+        .unwrap();
+    assert_eq!(block, BlockRef::new("session:1", "block:9"));
+
+    client.restart_plugin("notes").await.unwrap();
+    let err = client.restart_plugin("missing").await.unwrap_err();
+    assert_eq!(err.code(), Some(&ErrorCode::PluginNotFound));
+    assert!(err.is_not_found());
     assert_requests_valid(&server);
 }
 
@@ -366,6 +443,96 @@ async fn file_browser_actions_send_their_arguments() {
     assert_requests_valid(&server);
 }
 
+#[tokio::test]
+async fn viewer_actions_send_their_arguments() {
+    let server = MockServer::start().await;
+    let expected = [
+        ("show_view", json!({"view": "hex"})),
+        ("next_view", json!({})),
+        ("previous_view", json!({})),
+        ("toggle_hex", json!({})),
+        ("toggle_header", json!({})),
+        ("toggle_inspector", json!({})),
+        ("toggle_line_numbers", json!({})),
+        ("toggle_navigator", json!({})),
+        ("toggle_wrap", json!({})),
+        ("scroll_up", json!({})),
+        ("scroll_down", json!({})),
+        ("scroll_left", json!({})),
+        ("scroll_right", json!({})),
+        ("half_page_up", json!({})),
+        ("half_page_down", json!({})),
+        ("page_up", json!({})),
+        ("page_down", json!({})),
+        ("scroll_to_top", json!({})),
+        ("scroll_to_bottom", json!({})),
+        ("select_first", json!({})),
+        ("select_last", json!({})),
+        ("select_next", json!({})),
+        ("select_previous", json!({})),
+        ("open_entry", json!({})),
+        ("go_parent", json!({})),
+        ("filter", json!({"text": "csv"})),
+        ("clear_filter", json!({})),
+        ("reload", json!({})),
+    ];
+    for (method, _) in &expected {
+        server.reply(&format!("com.superlogical.viewer.{method}"), json!({}));
+    }
+    server.reply(
+        "com.superlogical.viewer.shortcuts",
+        json!({"actions": [{"method": "toggle_hex", "title": "Hex View", "keys": ["x"], "checked": true}]}),
+    );
+    server.reply("block.close", json!({"block_id": "block:1", "revision": 2}));
+
+    let client = server.client().await.unwrap();
+    let viewer = Viewer::new(client, BlockRef::new("session:1", "block:1"));
+
+    viewer.show_view("hex").await.unwrap();
+    viewer.next_view().await.unwrap();
+    viewer.previous_view().await.unwrap();
+    viewer.toggle_hex().await.unwrap();
+    viewer.toggle_header().await.unwrap();
+    viewer.toggle_inspector().await.unwrap();
+    viewer.toggle_line_numbers().await.unwrap();
+    viewer.toggle_navigator().await.unwrap();
+    viewer.toggle_wrap().await.unwrap();
+    for to in [
+        ViewerScroll::Up,
+        ViewerScroll::Down,
+        ViewerScroll::Left,
+        ViewerScroll::Right,
+        ViewerScroll::HalfPageUp,
+        ViewerScroll::HalfPageDown,
+        ViewerScroll::PageUp,
+        ViewerScroll::PageDown,
+        ViewerScroll::Top,
+        ViewerScroll::Bottom,
+    ] {
+        viewer.scroll(to).await.unwrap();
+    }
+    for to in [ViewerSelect::First, ViewerSelect::Last, ViewerSelect::Next, ViewerSelect::Previous] {
+        viewer.select(to).await.unwrap();
+    }
+    viewer.open_entry().await.unwrap();
+    viewer.go_parent().await.unwrap();
+    viewer.filter("csv").await.unwrap();
+    viewer.clear_filter().await.unwrap();
+    viewer.reload().await.unwrap();
+
+    let sent: Vec<(String, Value)> =
+        server.requests().into_iter().map(|r| (r.method, r.payload["args"].clone())).collect();
+    let expected: Vec<(String, Value)> =
+        expected.into_iter().map(|(m, args)| (format!("com.superlogical.viewer.{m}"), args)).collect();
+    assert_eq!(sent, expected);
+
+    let shortcuts = viewer.shortcuts().await.unwrap();
+    assert_eq!(shortcuts[0].method, "toggle_hex");
+    assert_eq!(shortcuts[0].checked, Some(true));
+    viewer.close().await.unwrap();
+    assert_requests_valid(&server);
+}
+
 const TAR: &[u8] = b"a tar holding report.csv";
 
 fn drag_and_drop(server: &MockServer, dropped: Arc<Mutex<Vec<Value>>>, send: Value) {
@@ -487,4 +654,72 @@ async fn the_mock_honors_a_requested_channel_nonce() {
     assert_ne!(streams.recv().await.unwrap().nonce(), 77);
     let err = client.call(connect(Some("0"))).await.unwrap_err();
     assert_eq!(err.code(), Some(&ErrorCode::BadRequest));
+}
+
+#[tokio::test]
+async fn drop_text_inlines_small_text_and_streams_large_text() {
+    let server = MockServer::start().await;
+    describe(&server, &[("block:dst", "com.superlogical.terminal", "h1")]);
+    let dropped = Arc::new(Mutex::new(Vec::new()));
+    let dropped_cb = dropped.clone();
+    server.on("com.superlogical.terminal.drop", move |p| {
+        dropped_cb.lock().unwrap().push(p["args"].clone());
+        let has_inline = p["args"]["items"][0].get("data").is_some();
+        if has_inline { Ok(json!({})) } else { Ok(json!({"send": [{"item": 0, "ref": "drop:text"}]})) }
+    });
+    let mut streams = server.serve_terminal_streams();
+    let client = server.client().await.unwrap();
+    let target = BlockRef::new("session:1", "block:dst");
+
+    // Small text goes inline as base64 without opening a data connection.
+    dnd::drop_text(&client, &target, None, "hello").await.unwrap();
+    assert_eq!(
+        dropped.lock().unwrap()[0],
+        json!({"items": [{"kind": "data", "mime": "text/plain", "size": 5, "data": "aGVsbG8="}]})
+    );
+    assert!(server.requests().iter().all(|r| r.method != "data.connect"));
+
+    // Text larger than 64 KiB omits inline data and streams a tar archive over bytes.v1.
+    let big = "x".repeat(70_000);
+    let dropping = tokio::spawn({
+        let (client, target, big) = (client.clone(), target.clone(), big.clone());
+        async move { dnd::drop_text(&client, &target, None, &big).await }
+    });
+    let sink = tokio::time::timeout(T, streams.recv()).await.unwrap().unwrap();
+    tokio::time::timeout(T, sink.wait_client_finished()).await.unwrap();
+    sink.end(1000, "");
+    tokio::time::timeout(T, dropping).await.unwrap().unwrap().unwrap();
+    let received = sink.received_from_client();
+    assert!(received.len() >= 512 + big.len() + 1024);
+    assert_eq!(&received[257..263], b"ustar\0");
+    assert_eq!(&received[512..512 + big.len()], big.as_bytes());
+    assert_eq!(dropped.lock().unwrap()[1], json!({"items": [{"kind": "data", "mime": "text/plain", "size": 70_000}]}));
+    assert_requests_valid(&server);
+}
+
+#[tokio::test]
+async fn large_terminal_paste_falls_back_to_text_drop() {
+    let server = MockServer::start().await;
+    server.set_max_message_bytes(65_536);
+    server.on("com.superlogical.terminal.drop", |p| {
+        assert_eq!(p["args"], json!({"items": [{"kind": "data", "mime": "text/plain", "size": 80_000}]}));
+        Ok(json!({"send": [{"item": 0, "ref": "drop:paste"}]}))
+    });
+    let mut streams = server.serve_terminal_streams();
+    let client = server.client().await.unwrap();
+    let term = Terminal::new(client, BlockRef::new("session:1", "block:1"));
+
+    let big = "p".repeat(80_000);
+    let pasting = tokio::spawn({
+        let (term, big) = (term.clone(), big.clone());
+        async move { term.paste(big).await }
+    });
+    let sink = tokio::time::timeout(T, streams.recv()).await.unwrap().unwrap();
+    tokio::time::timeout(T, sink.wait_client_finished()).await.unwrap();
+    sink.end(1000, "");
+    tokio::time::timeout(T, pasting).await.unwrap().unwrap().unwrap();
+    let received = sink.received_from_client();
+    assert_eq!(&received[257..263], b"ustar\0");
+    assert_eq!(&received[512..512 + big.len()], big.as_bytes());
+    assert_requests_valid(&server);
 }

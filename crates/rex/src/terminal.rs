@@ -135,8 +135,33 @@ impl Terminal {
 
     /// Pastes text. If the program has turned on bracketed paste, it receives the text as one
     /// paste; otherwise each newline becomes a carriage return.
+    ///
+    /// Text that fits in one control message goes through `terminal.input`. Larger pastes (up to
+    /// 2 MB on a terminal) fall back to dropping a `text/plain` item over `rex.data.bytes.v1`, so
+    /// the program still receives the paste all at once.
     pub async fn paste(&self, text: impl Into<String>) -> Result<()> {
-        self.input([InputPart::paste(text)]).await.map(|_| ())
+        let text = text.into();
+        match self.input([InputPart::paste(text.clone())]).await {
+            Ok(_) => Ok(()),
+            Err(Error::RequestTooLarge { .. }) => {
+                let bytes = text.as_bytes();
+                let item = crate::api::types::DropItem {
+                    kind: "data".into(),
+                    mime: Some("text/plain".into()),
+                    size: Some(bytes.len() as i64),
+                    ..Default::default()
+                };
+                let out = self.call(t::Drop { at: None, items: vec![item] }).await?;
+                if !out.send.is_empty() {
+                    let tar = crate::dnd::single_file_tar("paste.txt", bytes);
+                    for want in &out.send {
+                        crate::dnd::send(&self.client, &self.block, &want.r#ref, &tar).await?;
+                    }
+                }
+                Ok(())
+            }
+            Err(e) => Err(e),
+        }
     }
 
     /// Pastes text and presses Enter in one write, which submits it whether or not the program

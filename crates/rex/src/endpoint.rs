@@ -41,8 +41,8 @@ impl Endpoint {
         }
     }
 
-    /// Reads an address in any form `REX_SERVER` accepts: a socket path, a `unix://` URL, a
-    /// `ws://`, `wss://`, `http://` or `https://` URL, or `host:port`.
+    /// Reads an address in any form `REX_SERVER` accepts: a socket path, a `unix://` or `unix:`
+    /// URL, a `ws://`, `wss://`, `http://` or `https://` URL, or `host:port`.
     pub fn parse(address: &str) -> Result<Self, InvalidEndpoint> {
         let raw = address.trim();
         let bad = |reason: &str| InvalidEndpoint { address: address.to_owned(), reason: reason.to_owned() };
@@ -55,6 +55,15 @@ impl Endpoint {
                 .map_err(|_| bad("the path isn't valid UTF-8 after percent-decoding"))?;
             if decoded.is_empty() {
                 return Err(bad("the unix:// URL has no path"));
+            }
+            return Ok(Endpoint::Unix(PathBuf::from(decoded.as_ref())));
+        }
+        if let Some(rest) = raw.strip_prefix("unix:") {
+            let decoded = percent_encoding::percent_decode_str(rest)
+                .decode_utf8()
+                .map_err(|_| bad("the path isn't valid UTF-8 after percent-decoding"))?;
+            if !decoded.starts_with('/') {
+                return Err(bad("a unix: address must start with a path, such as unix:/path/to/server.sock"));
             }
             return Ok(Endpoint::Unix(PathBuf::from(decoded.as_ref())));
         }
@@ -170,6 +179,11 @@ mod tests {
             Endpoint::parse("unix:///Users/me/Library/Application%20Support/rex/server.sock").unwrap(),
             Endpoint::Unix("/Users/me/Library/Application Support/rex/server.sock".into())
         );
+        assert_eq!(
+            Endpoint::parse("unix:/Users/me/Library/Application%20Support/rex/server.sock").unwrap(),
+            Endpoint::Unix("/Users/me/Library/Application Support/rex/server.sock".into())
+        );
+        assert_eq!(Endpoint::parse("unix:/tmp/rex.sock").unwrap(), Endpoint::Unix("/tmp/rex.sock".into()));
         assert_eq!(Endpoint::parse("/tmp/rex.sock").unwrap(), Endpoint::Unix("/tmp/rex.sock".into()));
         assert_eq!(Endpoint::parse("localhost:7000").unwrap(), tcp("localhost", 7000, false));
         assert_eq!(Endpoint::parse("ws://10.0.0.2:9/x").unwrap(), tcp("10.0.0.2", 9, false));
@@ -180,7 +194,8 @@ mod tests {
 
     #[test]
     fn rejects_bad_addresses() {
-        for bad in ["", "ftp://x", "localhost", "host:notaport", "unix://", "wss://[::1"] {
+        for bad in ["", "ftp://x", "localhost", "host:notaport", "unix://", "unix:", "unix:relative.sock", "wss://[::1"]
+        {
             assert!(Endpoint::parse(bad).is_err(), "{bad} should fail");
         }
     }

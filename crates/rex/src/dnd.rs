@@ -9,15 +9,22 @@
 //! `host_id`); otherwise the target asks for the content in `send`, naming a data ref for each
 //! item it wants. The content moves over `rex.data.bytes.v1` as a tar archive holding the item,
 //! which `llms.txt` doesn't spell out: a source item's `ref` serves that tar, and each ref the
-//! target names takes one. A terminal unpacks it in its working directory and types the path, as
-//! when a file is dropped on it from another machine. The live tests cover the whole relay.
+//! target names takes one — including `data` items such as a `text/plain` paste via [`drop_text`].
+//! A terminal unpacks a dropped file in its working directory and types the path, or pastes a
+//! `text/plain` item (up to 2 MB) straight to its program. The live tests cover both paths.
 
 use crate::api::fs as f;
 use crate::client::{BlockRef, Client};
 use crate::data::bytes::BytesStream;
 use crate::error::{Error, Result};
+use base64::Engine;
 
 pub use crate::api::types::{Cell, DropItem, SendItem};
+
+/// The largest `data` payload sent inline as base64 in a single drop call (64 KiB). Larger
+/// payloads are omitted from `data` and streamed over `rex.data.bytes.v1` if the target asks for
+/// them in `send`.
+const MAX_INLINE_DATA: usize = 64 * 1024;
 
 /// What a block offers to drag from one cell, from [`drag`].
 #[derive(Debug, Clone, PartialEq)]
@@ -112,10 +119,63 @@ pub async fn drop(client: &Client, target: &BlockRef, at: Option<Cell>, items: V
     call_drop(client, target, &method, at, items).await
 }
 
+/// Drops plain text (`kind: "data"`, `mime: "text/plain"`) on a block, at a cell or with no
+/// position (`None`, as for a paste).
+///
+/// Small text (up to 64 KiB) is sent inline as base64; larger text is sent as a single-entry tar
+/// archive over `rex.data.bytes.v1` to the data ref the target returns. Terminals accept up to
+/// 2 MB of `text/plain` this way and deliver it as one paste.
+pub async fn drop_text(client: &Client, target: &BlockRef, at: Option<Cell>, text: &str) -> Result<()> {
+    let bytes = text.as_bytes();
+    let item = DropItem {
+        kind: "data".into(),
+        mime: Some("text/plain".into()),
+        size: Some(bytes.len() as i64),
+        data: (bytes.len() <= MAX_INLINE_DATA).then(|| base64::engine::general_purpose::STANDARD.encode(bytes)),
+        ..Default::default()
+    };
+    let wanted = drop(client, target, at, vec![item]).await?;
+    if !wanted.is_empty() {
+        let tar = single_file_tar("paste.txt", bytes);
+        for want in &wanted {
+            send(client, target, &want.r#ref, &tar).await?;
+        }
+    }
+    Ok(())
+}
+
 /// Sends a dropped item's content, as a tar archive holding the item, to a data ref the target
 /// asked for in [`drop`]'s result.
 pub async fn send(client: &Client, target: &BlockRef, to_ref: &str, tar: &[u8]) -> Result<()> {
     BytesStream::open(client, target, to_ref).await?.write_all_and_finish(tar).await
+}
+
+/// Packs one regular file into a POSIX USTAR tar archive.
+pub(crate) fn single_file_tar(name: &str, content: &[u8]) -> Vec<u8> {
+    let mut header = [0u8; 512];
+    let name_bytes = name.as_bytes();
+    let n = name_bytes.len().min(100);
+    header[..n].copy_from_slice(&name_bytes[..n]);
+    header[100..108].copy_from_slice(b"0000644\0");
+    header[108..116].copy_from_slice(b"0000000\0");
+    header[116..124].copy_from_slice(b"0000000\0");
+    let size = format!("{:011o}\0", content.len());
+    header[124..136].copy_from_slice(size.as_bytes());
+    header[136..148].copy_from_slice(b"00000000000\0");
+    header[148..156].fill(b' ');
+    header[156] = b'0';
+    header[257..263].copy_from_slice(b"ustar\0");
+    header[263..265].copy_from_slice(b"00");
+    let checksum: u32 = header.iter().map(|&b| b as u32).sum();
+    let csum = format!("{checksum:06o}\0 ");
+    header[148..156].copy_from_slice(csum.as_bytes());
+
+    let pad = (512 - (content.len() % 512)) % 512;
+    let mut tar = Vec::with_capacity(512 + content.len() + pad + 1024);
+    tar.extend_from_slice(&header);
+    tar.extend_from_slice(content);
+    tar.resize(tar.len() + pad + 1024, 0);
+    tar
 }
 
 async fn call_drop(

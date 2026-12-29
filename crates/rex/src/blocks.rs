@@ -1,18 +1,22 @@
-//! Creating blocks, on this server or on one of its hosts, and finding out what a block is.
+//! Creating blocks, on this server or on one of its hosts, discovering block creators and plugins,
+//! and finding out what a block is.
 //!
-//! - [`Client::new_block`] creates a block from a flavor's options, with a label and the host to
-//!   run it on.
+//! - [`Client::new_block`] creates a block from a built-in flavor's typed options;
+//!   [`Client::new_block_flavor`] creates a block from any flavor name and JSON options, such as a
+//!   block plugin discovered with [`Client::block_creators`].
 //! - [`Client::block_info`] describes a block: its creator and flavor, the machine it runs on,
 //!   the interface to draw it with, what can be dragged out of it and dropped on it, and whether
 //!   it is available.
-//! - [`Client::wait_until_available`] waits out a block whose plugin is starting or down. While
-//!   it is, calls on the block fail with [`ErrorCode::BlockUnavailable`](crate::ErrorCode).
+//! - [`Client::wait_until_available`] waits out a block whose plugin is starting or down, and
+//!   [`Client::restart_plugin`] restarts a block plugin on a local server. While a block is down,
+//!   calls on it fail with [`ErrorCode::BlockUnavailable`](crate::ErrorCode).
 
 use crate::api::events::{ServerEvent, SessionEvent};
-use crate::api::{self, session::describe_block, types::Availability};
+use crate::api::{self, block_creator, session::describe_block, types::Availability};
 use crate::client::{BlockRef, Client};
 use crate::error::{Error, Result};
 use crate::layout::FlavorOptions;
+use serde_json::Value;
 use std::time::Duration;
 
 /// The interface kind of a block that serves the terminal stream and the methods and events a
@@ -74,15 +78,46 @@ impl Client {
     /// # Ok(()) }
     /// ```
     pub fn new_block<O: FlavorOptions>(&self, session_id: &str, options: O) -> NewBlock {
+        self.new_block_flavor(session_id, O::FLAVOR, serde_json::to_value(&options).unwrap_or_default())
+    }
+
+    /// Starts creating a block from a flavor name and JSON options, such as a flavor from a block
+    /// plugin discovered with [`Client::block_creators`]. Pass [`Value::Null`] when the flavor
+    /// takes no options.
+    ///
+    /// ```no_run
+    /// # async fn demo(client: rex::Client, session_id: &str) -> rex::Result<()> {
+    /// use serde_json::json;
+    /// let block = client
+    ///     .new_block_flavor(session_id, "com.example.notes.pad", json!({"file": "todo.md"}))
+    ///     .label("notes")
+    ///     .create()
+    ///     .await?;
+    /// # Ok(()) }
+    /// ```
+    pub fn new_block_flavor(&self, session_id: &str, flavor: impl Into<String>, options: Value) -> NewBlock {
         NewBlock {
             client: self.clone(),
             params: api::session::NewBlock {
                 session_id: session_id.to_owned(),
-                flavor: O::FLAVOR.to_owned(),
-                options: serde_json::to_value(&options).unwrap_or_default(),
+                flavor: flavor.into(),
+                options,
                 ..Default::default()
             },
         }
+    }
+
+    /// Lists the block creators and flavors the server can create, including those offered by
+    /// block plugins, with their actions, default keys, capabilities, and availability.
+    pub async fn block_creators(&self) -> Result<block_creator::list::Output> {
+        self.call(block_creator::List {}).await
+    }
+
+    /// Restarts a block plugin by name, as `server.status` lists it in `plugins`.
+    ///
+    /// Works only over the server's local Unix socket; remote callers fail with status 403.
+    pub async fn restart_plugin(&self, name: impl Into<String>) -> Result<()> {
+        self.call(api::server::PluginRestart { name: name.into() }).await.map(|_| ())
     }
 
     /// Describes a block with `session.describe_block`.
@@ -141,6 +176,36 @@ impl describe_block::Block {
     }
 
     /// Whether items can be dragged out of the block.
+    pub fn can_drag(&self) -> bool {
+        self.drag == Some(true)
+    }
+}
+
+impl block_creator::list::Creator {
+    /// Whether this creator comes from a block plugin rather than being built into Rex.
+    pub fn is_plugin(&self) -> bool {
+        self.plugin.is_some()
+    }
+
+    /// Whether this creator can make blocks right now.
+    pub fn is_available(&self) -> bool {
+        self.availability.is_none()
+    }
+}
+
+impl block_creator::list::Flavor {
+    /// Whether blocks of this flavor present the terminal interface.
+    pub fn draws_as_terminal(&self) -> bool {
+        self.ui.iter().any(|ui| ui == TERMINAL_UI)
+    }
+
+    /// Whether blocks of this flavor accept dropped items of `kind`, such as `file` or
+    /// `text/plain`.
+    pub fn accepts_drop(&self, kind: &str) -> bool {
+        self.drop.iter().any(|d| d == kind)
+    }
+
+    /// Whether items can be dragged out of blocks of this flavor.
     pub fn can_drag(&self) -> bool {
         self.drag == Some(true)
     }

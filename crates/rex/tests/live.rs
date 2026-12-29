@@ -14,10 +14,10 @@
 
 use rex::api::{self, events::ServerEvent, events::SessionEvent, terminal as t};
 use rex::data::{TerminalChunk, TerminalStream};
-use rex::dnd::Cell;
+use rex::dnd::{self, Cell};
 use rex::files::{FileBrowser, Fs, Select, TarSummary};
 use rex::layout::Layout;
-use rex::open::{Item, Viewer};
+use rex::open::{Item, Scroll as ViewerScroll, Select as ViewerSelect, Viewer};
 use rex::tunnel::{self, Listen, Target};
 use rex::{BlockRef, Client, InputPart, Terminal};
 use std::future::Future;
@@ -82,6 +82,7 @@ async fn read_only_methods_decode_into_generated_types() {
         client.call(api::client::List::default()).await.unwrap();
         client.call(api::client::Keymap::default()).await.unwrap();
         client.call(api::block_creator::List {}).await.unwrap();
+        client.call(api::server::focus_history::Reverse::default()).await.unwrap();
         client.call(api::hosts::List {}).await.unwrap();
         client.call(api::help::All {}).await.unwrap();
         client.call(api::session::View { session_id: session_id.clone() }).await.unwrap();
@@ -336,6 +337,114 @@ async fn file_browsers_move_filter_and_rename() {
         assert!(shortcuts.iter().any(|s| s.method == "go_parent" && !s.keys.is_empty()), "{shortcuts:?}");
         browser.close().await.unwrap();
         remove_server_dir(&shell, &dir, &["sub/inner.txt", "alpha.txt", "gamma.txt", ".dotted"], &["sub"]).await;
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn viewers_switch_views_scroll_and_navigate() {
+    live_test!();
+    with_session(Layout::shell(), |client, session_id, blocks| async move {
+        let shell = Terminal::new(client.clone(), BlockRef::new(&session_id, &blocks[0]));
+        let setup = r#"mkdir sub && printf 'col1,col2\nfoo,1\nbar,2\n' > data.csv && awk 'BEGIN{for(i=1;i<=80;i++) printf "row-%03d\n", i}' > long.txt && printf 'inside-sub\n' > sub/leaf.txt"#;
+        let dir = make_server_dir(&shell, setup).await;
+
+        let viewer = Viewer::open(
+            &client,
+            &session_id,
+            [Item::file(format!("{dir}/data.csv")), Item::file(format!("{dir}/long.txt"))],
+        )
+        .await
+        .unwrap();
+        // Before a stream is open, viewer UI actions conflict.
+        let err = viewer.shortcuts().await.unwrap_err();
+        assert_eq!(err.code(), Some(&rex::ErrorCode::Conflict), "{err}");
+
+        let _running = viewer.stream().await.unwrap();
+        let screen = viewer.terminal();
+        screen.wait_for_text("foo", T).await.unwrap();
+
+        viewer.toggle_header().await.unwrap();
+        viewer.show_view("hex").await.unwrap();
+        screen.wait_for_text("63 6f 6c 31", T).await.unwrap();
+        viewer.toggle_hex().await.unwrap();
+        screen.wait_for_text("foo", T).await.unwrap();
+        viewer.next_view().await.unwrap();
+        viewer.previous_view().await.unwrap();
+        viewer.toggle_inspector().await.unwrap();
+
+        // Switch to the long text file in the list, toggle display options, and scroll.
+        viewer.select(ViewerSelect::Next).await.unwrap();
+        screen.wait_for_text("row-001", T).await.unwrap();
+        viewer.toggle_line_numbers().await.unwrap();
+        viewer.toggle_wrap().await.unwrap();
+        viewer.scroll(ViewerScroll::Bottom).await.unwrap();
+        screen.wait_for_text("row-080", T).await.unwrap();
+        viewer.scroll(ViewerScroll::Top).await.unwrap();
+        screen.wait_for_text("row-001", T).await.unwrap();
+
+        // Filter the multi-item list, reload, and read shortcuts.
+        viewer.filter("data").await.unwrap();
+        viewer.clear_filter().await.unwrap();
+        viewer.toggle_navigator().await.unwrap();
+        viewer.reload().await.unwrap();
+        let shortcuts = viewer.shortcuts().await.unwrap();
+        assert!(shortcuts.iter().any(|s| s.method == "toggle_hex" && !s.keys.is_empty()), "{shortcuts:?}");
+
+        // Open a folder in the viewer, step into an entry, and go back to the folder.
+        assert!(viewer.show([Item::directory(format!("{dir}/sub")).mime("inode/directory")], 0).await.unwrap());
+        let after_dir = screen
+            .wait_for(T, |s| s.contains("leaf.txt") || s.contains("sub"))
+            .await
+            .unwrap_or_else(|e| panic!("folder screen timeout: {e}"));
+        assert!(after_dir.contains("leaf.txt") || after_dir.contains("sub"), "screen:\n{after_dir}");
+        viewer.open_entry().await.unwrap();
+        screen.wait_for_text("inside-sub", T).await.unwrap();
+        viewer.go_parent().await.unwrap();
+        screen.wait_for_text("sub", T).await.unwrap();
+
+        viewer.close().await.unwrap();
+        remove_server_dir(&shell, &dir, &["sub/leaf.txt", "data.csv", "long.txt"], &["sub"]).await;
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn terminals_accept_text_drops_and_large_pastes() {
+    live_test!();
+    with_session(Layout::shell(), |client, session_id, blocks| async move {
+        let shell = Terminal::new(client.clone(), BlockRef::new(&session_id, &blocks[0]));
+        let dir = make_server_dir(&shell, "true").await;
+
+        // Small inline text/plain drop (press Enter afterwards in case the shell uses bracketed paste).
+        dnd::drop_text(&client, shell.block(), None, "echo inline-drop-ok").await.unwrap();
+        shell.press("enter").await.unwrap();
+        shell.wait_for_line("inline-drop-ok", T).await.unwrap();
+
+        // Paste larger than the 1 MiB control frame limit, delivered over rex.data.bytes.v1.
+        let line = "abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ\n";
+        let lines = 19_000usize; // ~1.20 MB
+        let mut big = String::with_capacity(line.len() * lines + 32);
+        for _ in 0..lines {
+            big.push_str(line);
+        }
+        big.push_str("END-OF-BIG-PASTE\n");
+
+        shell.wait_for_quiet(Duration::from_millis(300), T).await.unwrap();
+        shell
+            .send_line(format!(
+                "stty -echo && echo ready-for-paste && head -n {} > pasted.txt && stty echo && echo pasted-done",
+                lines + 1
+            ))
+            .await
+            .unwrap();
+        shell.wait_for_line("ready-for-paste", T).await.unwrap();
+        shell.paste(big).await.unwrap();
+        shell.wait_for_line("pasted-done", T).await.unwrap();
+
+        shell.send_line("wc -l < pasted.txt | tr -d ' ' | sed 's/^/lines=/'").await.unwrap();
+        shell.wait_for_line(&format!("lines={}", lines + 1), T).await.unwrap();
+        remove_server_dir(&shell, &dir, &["pasted.txt"], &[]).await;
     })
     .await;
 }

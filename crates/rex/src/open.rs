@@ -176,6 +176,12 @@ impl Client {
 ///
 /// A viewer has a terminal interface: read what it shows and press its keys with
 /// [`Viewer::terminal`], or draw it from [`Viewer::stream`].
+///
+/// Its UI actions (such as [`Viewer::show_view`], [`Viewer::scroll`], [`Viewer::select`], and
+/// [`Viewer::shortcuts`]) run only once something has opened [`Viewer::stream`] or Rex.app shows
+/// the block; until then they fail with [`ErrorCode::Conflict`](crate::ErrorCode). Actions that
+/// load a file or switch views return before loading finishes; wait for the screen with
+/// [`Viewer::terminal`].
 #[derive(Debug, Clone)]
 pub struct Viewer {
     client: Client,
@@ -208,6 +214,114 @@ impl Viewer {
         Ok(out.declined != Some(true))
     }
 
+    /// Shows the file in a named view, such as `image`, `table`, `json`, `archive`, `folder`,
+    /// `text`, `hex`, or `info`. Returns before the view finishes loading.
+    pub async fn show_view(&self, view: impl Into<String>) -> Result<()> {
+        self.act(v::ShowView { view: view.into() }).await
+    }
+
+    /// Shows the file in the next view that can show it, wrapping around.
+    pub async fn next_view(&self) -> Result<()> {
+        self.act(v::NextView {}).await
+    }
+
+    /// Shows the file in the previous view that can show it, wrapping around.
+    pub async fn previous_view(&self) -> Result<()> {
+        self.act(v::PreviousView {}).await
+    }
+
+    /// Switches between the hex view and the view shown before it.
+    pub async fn toggle_hex(&self) -> Result<()> {
+        self.act(v::ToggleHex {}).await
+    }
+
+    /// Uses the first row of a table as the header, or as data.
+    pub async fn toggle_header(&self) -> Result<()> {
+        self.act(v::ToggleHeader {}).await
+    }
+
+    /// Shows or hides the file details pane beside the main view.
+    pub async fn toggle_inspector(&self) -> Result<()> {
+        self.act(v::ToggleInspector {}).await
+    }
+
+    /// Shows or hides line numbers in the current view.
+    pub async fn toggle_line_numbers(&self) -> Result<()> {
+        self.act(v::ToggleLineNumbers {}).await
+    }
+
+    /// Shows or hides the file list beside the main view.
+    pub async fn toggle_navigator(&self) -> Result<()> {
+        self.act(v::ToggleNavigator {}).await
+    }
+
+    /// Turns line wrapping on or off in the current view.
+    pub async fn toggle_wrap(&self) -> Result<()> {
+        self.act(v::ToggleWrap {}).await
+    }
+
+    /// Scrolls the current view.
+    pub async fn scroll(&self, to: Scroll) -> Result<()> {
+        match to {
+            Scroll::Up => self.act(v::ScrollUp {}).await,
+            Scroll::Down => self.act(v::ScrollDown {}).await,
+            Scroll::Left => self.act(v::ScrollLeft {}).await,
+            Scroll::Right => self.act(v::ScrollRight {}).await,
+            Scroll::HalfPageUp => self.act(v::HalfPageUp {}).await,
+            Scroll::HalfPageDown => self.act(v::HalfPageDown {}).await,
+            Scroll::PageUp => self.act(v::PageUp {}).await,
+            Scroll::PageDown => self.act(v::PageDown {}).await,
+            Scroll::Top => self.act(v::ScrollToTop {}).await,
+            Scroll::Bottom => self.act(v::ScrollToBottom {}).await,
+        }
+    }
+
+    /// Moves to another file in the viewer's list (items opened together, or the contents of an
+    /// archive or folder).
+    pub async fn select(&self, to: Select) -> Result<()> {
+        match to {
+            Select::First => self.act(v::SelectFirst {}).await,
+            Select::Last => self.act(v::SelectLast {}).await,
+            Select::Next => self.act(v::SelectNext {}).await,
+            Select::Previous => self.act(v::SelectPrevious {}).await,
+        }
+    }
+
+    /// Opens the archive or folder currently shown and shows one of the files inside it.
+    pub async fn open_entry(&self) -> Result<()> {
+        self.act(v::OpenEntry {}).await
+    }
+
+    /// Returns from a file to the archive or folder it came from.
+    pub async fn go_parent(&self) -> Result<()> {
+        self.act(v::GoParent {}).await
+    }
+
+    /// Shows only names in the viewer's list containing `text`, ignoring case, until
+    /// [`Viewer::clear_filter`] or a new list is loaded.
+    pub async fn filter(&self, text: impl Into<String>) -> Result<()> {
+        self.act(v::Filter { text: text.into() }).await
+    }
+
+    /// Removes the list filter and shows every item again.
+    pub async fn clear_filter(&self) -> Result<()> {
+        self.act(v::ClearFilter {}).await
+    }
+
+    /// Reads the current file again, re-detecting its type while keeping scroll position.
+    pub async fn reload(&self) -> Result<()> {
+        self.act(v::Reload {}).await
+    }
+
+    /// What a person can do in the viewer now, and the keys for it.
+    pub async fn shortcuts(&self) -> Result<Vec<v::shortcuts::Action>> {
+        Ok(self.client.call_block(&self.block, v::Shortcuts {}).await?.actions)
+    }
+
+    async fn act<M: BlockMethod>(&self, args: M) -> Result<()> {
+        self.client.call_block(&self.block, args).await.map(|_| ())
+    }
+
     /// The viewer's terminal interface, to read its screen and press its keys.
     pub fn terminal(&self) -> Terminal {
         Terminal::with_creator(self.client.clone(), self.block.clone(), <v::Open as BlockMethod>::CREATOR)
@@ -217,4 +331,54 @@ impl Viewer {
     pub async fn stream(&self) -> Result<TerminalStream> {
         TerminalStream::open(&self.client, &self.block).await
     }
+
+    /// Closes the block.
+    pub async fn close(self) -> Result<()> {
+        self.client
+            .call(api::block::Close {
+                session_id: self.block.session_id.clone(),
+                block_id: Some(self.block.block_id.clone()),
+                ..Default::default()
+            })
+            .await
+            .map(|_| ())
+    }
+}
+
+/// Where [`Viewer::scroll`] moves the view.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Scroll {
+    /// Up one row.
+    Up,
+    /// Down one row.
+    Down,
+    /// Half the pane's width to the left.
+    Left,
+    /// Half the pane's width to the right.
+    Right,
+    /// Up half a page.
+    HalfPageUp,
+    /// Down half a page.
+    HalfPageDown,
+    /// Up one page.
+    PageUp,
+    /// Down one page.
+    PageDown,
+    /// To the start of the file.
+    Top,
+    /// To the end of the file.
+    Bottom,
+}
+
+/// Where [`Viewer::select`] moves in the viewer's file list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Select {
+    /// To the first file.
+    First,
+    /// To the last file.
+    Last,
+    /// To the next file.
+    Next,
+    /// To the previous file.
+    Previous,
 }

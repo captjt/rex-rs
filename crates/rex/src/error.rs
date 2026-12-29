@@ -18,6 +18,10 @@ crate::wire::string_enum! {
         RevisionTooLow => "revision_too_low",
         Timeout => "timeout",
         BlockUnavailable => "block_unavailable",
+        PluginNotFound => "plugin_not_found",
+        PluginDisabled => "plugin_disabled",
+        PluginsNotRunning => "plugins_not_running",
+        BlockedByDevicePolicy => "blocked_by_device_policy",
         Internal => "internal",
     }
 }
@@ -188,9 +192,12 @@ impl Error {
     }
 
     /// Whether the request may succeed later, once the state changes: a `conflict`,
-    /// `client_unavailable`, or a server `timeout`.
+    /// `client_unavailable`, `block_unavailable`, or a server `timeout`.
     pub fn is_retryable(&self) -> bool {
-        matches!(self.code(), Some(ErrorCode::Conflict | ErrorCode::ClientUnavailable | ErrorCode::Timeout))
+        matches!(
+            self.code(),
+            Some(ErrorCode::Conflict | ErrorCode::ClientUnavailable | ErrorCode::BlockUnavailable | ErrorCode::Timeout)
+        )
     }
 
     /// Whether the connection is gone, so the client must reconnect.
