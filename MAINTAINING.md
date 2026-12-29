@@ -28,15 +28,24 @@ doesn't.
 
 ## Updating for a new Rex release
 
-`.github/workflows/rex-updates.yml` watches Rex.app's stable and preview update feeds daily (see
-"Rex previews" below). When a release bundles a Rex server version this crate isn't generated
-from, it downloads the release, refuses it unless it's signed by Rex's developer team, runs its
-server isolated on a macOS runner, and opens an issue labeled `rex-update`, plus `breaking` if the
-released crate doesn't work with it or `api-changes` if the API changed. The issue says whether
-the crate still works, lists the API changes, says whether the regenerated crate passes the tests,
-and links the run, whose artifact holds the regenerated snapshot and code. Run it by hand with
-`gh workflow run rex-updates.yml -f force=true -f dry_run=true` to see the issue it would open
-without opening it; add `-f channel=preview` for the preview feed.
+`.github/workflows/rex-updates.yml` checks Rex's stable and preview channels daily (see "Rex
+previews" below). It does two things:
+
+- **Tests the crate on `main` against every build the channel ships now**: the newest server for
+  macOS and for Linux, and the server inside the newest Rex.app, which is often older than the
+  newest server. Server archives must match the release list's checksum, and macOS builds must be
+  signed by Rex's developer team, except standalone 1.0 servers, which Rex didn't sign. Each runs
+  isolated. If the crate doesn't work with one, the run opens an issue labeled `rex-update` and
+  `breaking`, or comments on the issue that server version already has.
+- **Watches for new APIs.** When the newest server is a version this crate isn't generated from, it
+  opens an issue labeled `rex-update`, plus `breaking` if the crate doesn't work with it or
+  `api-changes` if the API changed. The issue lists the API changes, says whether the regenerated
+  crate passes the tests, and links the run, whose artifact holds the regenerated snapshot and
+  code.
+
+It tests servers, not the apps themselves, because the crate connects only to servers. Run it by
+hand with `gh workflow run rex-updates.yml -f force=true -f dry_run=true` to see the issue it would
+open without opening it; add `-f channel=preview` for the preview channel.
 
 Then, with the new release running locally:
 
@@ -56,11 +65,12 @@ Then, with the new release running locally:
 
 ### Rex previews
 
-Rex.app's preview feed ships Rex servers before they're stable. The update watcher reads it too,
-and labels those issues `preview`. Follow a preview on a branch named for the release, such as
-`rex-1.1`: with Rex.app on the preview channel, run the steps above with
-`cargo xtask fetch --rex PATH`, so the live tests run against an isolated server instead of your
-own sessions.
+Rex publishes server previews before they're stable, and before Rex.app bundles them. The update
+watcher reads their release list too, and labels those issues `preview`. Follow a preview on a
+branch named for the release, such as `rex-1.1`: run the steps above with
+`cargo xtask compat --rex PATH` and `cargo xtask fetch --rex PATH`, so they use an isolated server
+instead of your own sessions. `PATH` is the `rex` program from Rex.app on the preview channel, or
+from the archive the issue links when Rex.app doesn't bundle the preview yet.
 
 Don't release from a preview branch as an ordinary version. The crate requires its own API
 revision, so a crate generated from a preview refuses every server on the stable release. Merge
