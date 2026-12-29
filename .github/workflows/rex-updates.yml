@@ -188,11 +188,11 @@ jobs:
           preview="$(echo "$RELEASE" | jq -r .preview)"
           snapshot="$(jq -r .rex_version crates/rex/schema/source.json)"
           revision="$(jq -r .api_revision crates/rex/schema/source.json)"
-          compat="$RUNNER_TEMP/builds/compat-server-macos/compat.json"
-          result="$(jq -r '.[0].result // "unknown"' "$compat" 2>/dev/null || echo unknown)"
+          compat="$(python3 -I .github/scripts/builds.py compat-path "$RUNNER_TEMP/builds" "$version")"
+          result="$( [ -n "$compat" ] && jq -r '.[0].result // "unknown"' "$compat" 2>/dev/null || echo unknown)"
           broken="$(python3 -I .github/scripts/builds.py broken "$RUNNER_TEMP/builds" "$version")"
-          drift="$(jq -r '.[0].api_drift | if . == null then "unknown" else "\(.added) added, \(.removed) removed, \(.changed) changed" end' "$compat" 2>/dev/null || echo unknown)"
-          revisions="$(jq -r '.[0].server_revisions | map(tostring) | join("–")' "$compat" 2>/dev/null || echo unknown)"
+          drift="$( [ -n "$compat" ] && jq -r '.[0].api_drift | if . == null then "unknown" else "\(.added) added, \(.removed) removed, \(.changed) changed" end' "$compat" 2>/dev/null || echo unknown)"
+          revisions="$( [ -n "$compat" ] && jq -r '.[0].server_revisions | map(tostring) | join("–")' "$compat" 2>/dev/null || echo unknown)"
 
           labels="rex-update"
           if [ -n "$broken" ]; then
@@ -224,9 +224,9 @@ jobs:
               incompatible) echo "**No.** The server refused the crate's API revision $revision (\`$(jq -r '.[0].note | sub("^refused the handshake: "; "")' "$compat")\`). Every rex-rs user is broken by this release until a new rex-rs is published." ;;
               *) echo "Unknown: the compatibility check didn't finish. See the run." ;;
             esac
-            if [ -s "$compat" ] && [ "$(jq -r '.[0].live' "$compat")" != "null" ]; then
+            if [ -n "$compat" ] && [ -s "$compat" ] && [ "$(jq -r '.[0].live' "$compat")" != "null" ]; then
               echo
-              echo "Live tests on macOS: $(jq -r '.[0].live.passed' "$compat") passed, $(jq -r '.[0].live.failed' "$compat") failed."
+              echo "Live tests ($(jq -r '.[0].platform' "$compat")): $(jq -r '.[0].live.passed' "$compat") passed, $(jq -r '.[0].live.failed' "$compat") failed."
               jq -r '.[0].live.failures[]? | "- `\(.)`"' "$compat"
             fi
             echo

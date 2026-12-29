@@ -1,10 +1,13 @@
 """Reports how the released crate did against each build of Rex that the update watcher tested.
 
-RESULTS is a directory holding, for each build, a directory with its build.json (from
-latest_rex.py) and the compat.json that `cargo xtask compat --json` wrote, if it finished.
+RESULTS is a directory holding each build's build.json (from latest_rex.py) and the compat.json
+that `cargo xtask compat --json` wrote, if it finished. `actions/download-artifact` places each
+artifact in a subdirectory when several match a pattern, and directly in RESULTS when only one
+does, so both layouts are accepted.
 
 Usage: python3 builds.py table RESULTS              a Markdown table of every build
        python3 builds.py broken RESULTS VERSION     the builds of a server version that don't work
+       python3 builds.py compat-path RESULTS VER    path to one compat.json for VER (prefers macOS)
        python3 builds.py report RESULTS [--dry-run] make sure an issue names each broken build
 """
 
@@ -24,16 +27,18 @@ LABELS = (
 
 def load(results):
     builds = []
-    for path in sorted(Path(results).glob("*/build.json")):
-        build = json.loads(path.read_text())
-        compat = path.with_name("compat.json")
-        try:
-            build["compat"] = json.loads(compat.read_text())[0]
-        except (OSError, ValueError, IndexError):
-            build["compat"] = {}
-        builds.append(build)
-    if not builds:
-        raise SystemExit(f"no builds in {results}")
+    root = Path(results)
+    if root.exists():
+        for path in sorted(root.rglob("build.json")):
+            build = json.loads(path.read_text())
+            compat = path.with_name("compat.json")
+            build["compat_path"] = str(compat) if compat.is_file() else None
+            try:
+                build["compat"] = json.loads(compat.read_text())[0]
+            except (OSError, ValueError, IndexError):
+                build["compat"] = {}
+            builds.append(build)
+    builds.sort(key=lambda b: (b.get("id", ""), b.get("name", "")))
     return builds
 
 
@@ -62,7 +67,16 @@ def row(build):
 
 
 def table(builds):
+    if not builds:
+        return "_No build checks uploaded a result in this run._"
     return "\n".join(["| Build | Server | Released crate |", "| --- | --- | --- |", *map(row, builds)])
+
+
+def compat_path(builds, version):
+    """Picks one finished compat.json for `version`, preferring the macOS standalone server."""
+    matching = [b for b in builds if b.get("server_version") == version and b.get("compat_path") and b["compat"]]
+    matching.sort(key=lambda b: (b.get("id") != "server-macos", b.get("id", "")))
+    return matching[0]["compat_path"] if matching else ""
 
 
 def gh(*args):
@@ -116,8 +130,14 @@ def main(argv):
         print(table(load(argv[1])))
     elif len(argv) == 3 and argv[0] == "broken":
         print("\n".join(b["name"] for b in load(argv[1]) if b["server_version"] == argv[2] and verdict(b)[0] is False))
+    elif len(argv) == 3 and argv[0] == "compat-path":
+        print(compat_path(load(argv[1]), argv[2]))
     elif len(argv) in (2, 3) and argv[0] == "report" and argv[2:] in ([], ["--dry-run"]):
-        report(load(argv[1]), dry_run=len(argv) == 3)
+        builds = load(argv[1])
+        if not builds:
+            print(f"no builds in {argv[1]}")
+            return
+        report(builds, dry_run=len(argv) == 3)
     else:
         raise SystemExit(__doc__)
 
