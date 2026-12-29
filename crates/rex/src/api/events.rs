@@ -143,9 +143,9 @@ pub struct HostsChanged {
 /// Sent to every client after server.config_reload reads the configuration file again, which may change any client's keymap. Call client.keymap again, unless your last result from this server has the same hash.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, Default)]
 pub struct KeymapChanged {
-    /// How many times the server has loaded its configuration file since it started, counting this load. The next client.keymap result reports the same number in config.generation, unless the server loads the file again first.
+    /// How many times the server has loaded its configuration file since it started. It stays the same if only the server's block types changed, so compare hash to find out if your keymap is current.
     pub generation: i64,
-    /// Identifies the keymap the configuration just produced, as client.keymap reports it in config.hash. If your last client.keymap result from this server has the same hash, your keymap is unchanged.
+    /// Identifies the server's part of every client's keymap. It matches config.hash in client.keymap. If your last client.keymap result from this server has the same hash, your keymap is current.
     pub hash: String,
 }
 /// Sent when the network plugins that server.status lists change, such as when one needs a sign-in, gets a new sign-in link, or starts running. It carries the complete new list without auth_url. A client on the server's machine calls server.status for the link. Only connections that called session.attach_all or session.bootstrap receive it.

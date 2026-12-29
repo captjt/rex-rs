@@ -100,11 +100,13 @@ pub struct Inspect {
 /// - The connection must be attached to `session_id`, with `session.attach`, `session.bootstrap`, or `session.attach_all`, or the call fails with `conflict`. If `session_id` names no session, the call fails with `session_not_found`.
 /// - Without `block_id`, the key goes to the session's focused block. The server reads it once, before any Lua function runs, so a function that moves focus doesn't change where the key goes. Either way, Lua functions see the block the key goes to as `ctx.block_id`.
 /// - On each connection, `client.key`, `client.action`, `block.event`, and the methods that change focus or the layout run one at a time, in the order they arrive. That keeps keys in the order you send them.
-/// - The key goes first to the Lua functions bound to it in this client's scripts, then to those in the configuration file. If none of them takes the key, it goes to the block.
-/// - Only a key bound to a Lua function reaches Lua, and only when it's pressed or repeating. Every other key goes straight to the block. `client.keymap` reports the bound keys as bindings for `client.key.forward`.
+/// - If a person bound this exact key to an action of this type of block, such as `com.superlogical.fs.rename`, the key goes to the block at once and no Lua function sees it. Any other key goes first to the Lua functions bound to it in this client's scripts, then to those in the configuration file. If none of them takes the key, it goes to the block.
+/// - A key that goes to the block performs the block's action bound to it. The server looks for bindings in this connection's last `client.keymap` request, this client's scripts, the configuration file, and the block's default keys. A block with a text field open can use the key as text instead.
+/// - If the key calls a method of the block, the call waits for the method to return. If the method fails, the call fails with the same error.
+/// - Only a key bound to a Lua function reaches Lua, and only when it's pressed or repeating. Every other key skips Lua. `client.keymap` reports the bound keys as bindings for `client.key.forward`.
 /// - If no Lua function takes the key and the session has no focused block, the key goes nowhere. The call still succeeds, with `handled` set to false.
 /// - To send a key sequence, wait until it's complete. Then send its last key as `key` and the keys before it in `prefix`, such as `["ctrl+b"]`. The server doesn't remember keys between requests.
-/// - A key with a `prefix` reaches only the functions bound to that exact sequence. A key without one reaches only the functions bound to that key alone.
+/// - A key with a `prefix` reaches only the functions bound to that exact sequence, and they always come before the block's own bindings. A key without one reaches only the functions bound to that key alone.
 /// - If no function takes a key sequence, only `key` goes on to the block. The keys in `prefix` never do.
 /// - A Lua function bound to a key may run for 5 seconds. If it raises an error or runs longer, the call fails and the key doesn't reach the block.
 /// - If an element of `prefix` isn't a key the server can read, the call fails with `bad_request`, and the message names the element.
@@ -171,13 +173,15 @@ pub struct Key {
 /// - The server warns about a `client.mode.enter` binding whose `name` argument isn't a mode in the keymap, and about a declared mode with nothing bound in it.
 /// - An empty request returns the bindings of the configuration file and this client's scripts, without checking for unknown actions or wrong arguments.
 /// - When `actions` isn't empty, the server adds its own actions before checking: those the configuration file defines with `rex.action`, every block method, and every block action. A binding to one of these is never reported as unknown.
-/// - A binding with wrong arguments is kept, with a warning. A binding to a block method must pass arguments that match the method's input schema, and passing none counts as `{}`. A binding to a block action, or to a method with no input schema, must pass no arguments.
+/// - A binding with wrong arguments is kept, with a warning. A binding to a block method must pass arguments that match the method's input schema, and passing none counts as `{}`. A binding to a block action, or to a method with no input schema, must pass no arguments. There is one exception: if a block action has the same name as its method, a binding with a `block_type` can pass arguments that match the method's input schema.
 /// - A binding to an action from the configuration file must match the `args` schema the action declares, if it declares one. The client's own actions aren't checked, because the client checks their arguments itself.
 /// - `actions` in the result lists the configuration file's actions in the order it defines them, then each creator's methods and block actions, sorted by creator and then by method name. It doesn't repeat the actions you sent.
 /// - A block method in `actions` has no `title`, and its `args` is its input schema. Bind it, but don't show it in a menu. A block action has a `title` and no `args`.
 /// - `server_actions` changes only what `actions` lists in the result, not which actions bindings are checked against.
 /// - To show a diagnostic next to the binding it's about, match its `action`, `key`, and `mode` to the binding's.
 /// - A client can keep using a stored result while its request is unchanged and `config.instance_id` and `config.hash` both match. Call this method again after every `client.set_script` call, and after every `keymap_changed` event whose `hash` differs from the stored one.
+/// - `config.hash` covers the actions and default keys of the server's block types as well as the configuration file. If a plugin changes them, for example by adding a block type, you receive a `keymap_changed` event.
+/// - If a `keymap_changed` event arrives while you wait for a result, compare its `hash` with the result's `config.hash`. If they differ, the result may be out of date, so call this method again.
 ///
 /// # Example arguments
 ///
@@ -682,7 +686,7 @@ pub mod keymap {
     /// Appears at `client.keymap#input/defaults[]/bindings[]`.
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, Default)]
     pub struct Binding {
-        /// The keys that trigger the binding, such as cmd+k, or cmd+[KeyK] for a key by its position. A key sequence has one element per key, in the order pressed.
+        /// The keys that trigger the binding, such as cmd+k, or cmd+[KeyK] for a key by its position. A key sequence has one element per key, in the order pressed. If block_type is set, this is one key in a different format. It is the character that the key types, such as G, ? or super+k, so G and g are different keys. It can also be a position, such as super+[KeyK].
         #[serde(default, deserialize_with = "crate::wire::null_as_default")]
         pub keys: Vec<String>,
         /// The name of the action to run.
@@ -696,6 +700,9 @@ pub mod keymap {
         /// The mode the binding belongs to, such as resize. The binding applies only while that mode is active. Left out for a binding outside every mode.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub mode: Option<String>,
+        /// The block type that the binding belongs to, such as com.superlogical.fs. The server matches the key and performs the action, so a client must not. If a block of this type has focus, send the key to the block as if it had no binding, and ignore the bindings that follow. Otherwise, go on to the next binding. Left out for all other bindings, and by older servers. Ignored in a request.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub block_type: Option<String>,
     }
     /// Appears at `client.keymap#input/defaults[]/removals[]`.
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, Default)]
@@ -787,7 +794,7 @@ pub mod keymap {
         pub generation: u64,
         /// The ID of the server process, as server.status reports it. A new value means the server restarted, so send your client.set_script scripts again.
         pub instance_id: String,
-        /// Identifies the keymap the configuration produced in this load, as a SHA-256 in lowercase hexadecimal. A load that produces the same keymap has the same hash. Empty if there's no file.
+        /// Identifies the server's part of your keymap, as a SHA-256 in lowercase hexadecimal. It covers the configuration file, and the actions and default keys of the server's block types. If hash and instance_id are the same as before, a keymap you kept is current.
         pub hash: String,
     }
 }

@@ -123,7 +123,8 @@
       "validation_notes": [
         "A client may send only `key`, `paste`, `mouse`, `wheel`, and `focus` events. Every other event type is sent only by the server. A `paste` event's `payload` is `{\"text\": \"...\"}`, and a `focus` event's `payload` is `{\"action\": \"in\"}` or `{\"action\": \"out\"}`.",
         "Whether a paste submits depends on the program. If the program has turned on bracketed paste, the text arrives wrapped in markers and its newlines stay part of the text. Otherwise each newline becomes a carriage return, which submits the line. To paste and submit in one step that works either way, call the terminal's `input` method through `block.method` with the args `{\"parts\": [{\"paste\": \"echo hello\"}, {\"key\": \"enter\"}]}`. A paste event followed by a key event takes two calls, and other input can land between them.",
-        "The event goes straight to the block, so Lua key bindings never see it. To give key bindings the first chance at a key, use `client.key` instead.",
+        "Lua functions bound to a key never see the event. To give them the first chance at a key, use `client.key` instead.",
+        "A `key` event performs the block's action bound to the key, just as it does with `client.key`.",
         "On one connection, `block.event` calls run one at a time, in order with `client.key`, so the block receives events in the order you send them.",
         "The call returns once the block has received the event, which may be before the block has finished acting on it.",
         "The call fails with `bad_request` if `event` is missing or its `payload` has the wrong shape for its type. It also fails with `bad_request` if `event.type` is empty, names an event only the server sends, or names an event this server doesn't know.",
@@ -328,6 +329,39 @@
                           "output_schema": {
                             "description": "A JSON Schema for the method's result."
                           },
+                          "action": {
+                            "type": [
+                              "null",
+                              "object"
+                            ],
+                            "properties": {
+                              "title": {
+                                "type": "string",
+                                "description": "The name to show people, such as Go to Folder."
+                              },
+                              "description": {
+                                "type": "string",
+                                "description": "A sentence about what the action does."
+                              },
+                              "category": {
+                                "type": "string",
+                                "description": "A group of related actions, such as Pane."
+                              },
+                              "keywords": {
+                                "type": "string",
+                                "description": "More words to search for the action by, separated by spaces."
+                              },
+                              "repeats": {
+                                "type": "boolean",
+                                "description": "True if holding the key down should run the action again, as holding an arrow key does."
+                              }
+                            },
+                            "description": "Describes the method to people, if it is an action that they can perform. Left out if the method is meant only for programs, and by older servers.",
+                            "required": [
+                              "title"
+                            ],
+                            "additionalProperties": false
+                          },
                           "actions": {
                             "type": [
                               "null",
@@ -375,6 +409,39 @@
                         },
                         "additionalProperties": false
                       }
+                    },
+                    "keys": {
+                      "type": [
+                        "null",
+                        "array"
+                      ],
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "key": {
+                            "type": "string",
+                            "description": "The key to press. This is the character that the key types, such as r, G or ?, or a name, such as enter, space or pgdown. Modifiers come first, as in ctrl+c or ctrl+alt+x. They are ctrl, alt, shift and super. The case of a letter matters. If you can't read a key, skip the entry and keep the others."
+                          },
+                          "action": {
+                            "type": "string",
+                            "description": "The name of the action that the key performs, which is the short name of the method it calls. If you don't know the method, skip the entry and keep the others."
+                          },
+                          "args": {
+                            "description": "The arguments the method is called with when the key is pressed. Left out when the key supplies none. If the method requires some, the block can ask the person for them."
+                          },
+                          "title": {
+                            "type": "string",
+                            "description": "What the key does, such as Show as Hex."
+                          }
+                        },
+                        "required": [
+                          "key",
+                          "action",
+                          "title"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "description": "The default keys of the blocks. The block handles them itself. If several entries have the same key, pressing it performs the first one whose action applies at that moment. Left out when there are none, and by older servers."
                     }
                   },
                   "description": "The methods and events that this creator's blocks provide.",
@@ -797,6 +864,33 @@
                 "source": {
                   "type": "string",
                   "description": "Where the action is defined, as file:line, such as init.lua:12. Left out when there's no location, as for every action a client declares."
+                },
+                "keys": {
+                  "type": [
+                    "null",
+                    "array"
+                  ],
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "key": {
+                        "type": "string",
+                        "description": "The key to press, such as r, G, ? or ctrl+f. The case of a letter matters. The format is the same as for a binding with a block_type."
+                      },
+                      "args": {
+                        "description": "The arguments that this key performs the action with, as a JSON object. Left out if it passes none."
+                      },
+                      "title": {
+                        "type": "string",
+                        "description": "What this key does, such as Show as Hex. If it is left out, the title of the action says it."
+                      }
+                    },
+                    "required": [
+                      "key"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "description": "The keys that perform the action in a block. These are the default keys of the block, with the changes that the user's configuration makes. If there is room to show only one, use the first. Only the actions of block types have it, and only in the reply to client.keymap. It has no key sequences and no keys in modes, which are only in bindings. Left out if there are none, and by older servers."
                 }
               },
               "required": [
@@ -1101,11 +1195,13 @@
         "The connection must be attached to `session_id`, with `session.attach`, `session.bootstrap`, or `session.attach_all`, or the call fails with `conflict`. If `session_id` names no session, the call fails with `session_not_found`.",
         "Without `block_id`, the key goes to the session's focused block. The server reads it once, before any Lua function runs, so a function that moves focus doesn't change where the key goes. Either way, Lua functions see the block the key goes to as `ctx.block_id`.",
         "On each connection, `client.key`, `client.action`, `block.event`, and the methods that change focus or the layout run one at a time, in the order they arrive. That keeps keys in the order you send them.",
-        "The key goes first to the Lua functions bound to it in this client's scripts, then to those in the configuration file. If none of them takes the key, it goes to the block.",
-        "Only a key bound to a Lua function reaches Lua, and only when it's pressed or repeating. Every other key goes straight to the block. `client.keymap` reports the bound keys as bindings for `client.key.forward`.",
+        "If a person bound this exact key to an action of this type of block, such as `com.superlogical.fs.rename`, the key goes to the block at once and no Lua function sees it. Any other key goes first to the Lua functions bound to it in this client's scripts, then to those in the configuration file. If none of them takes the key, it goes to the block.",
+        "A key that goes to the block performs the block's action bound to it. The server looks for bindings in this connection's last `client.keymap` request, this client's scripts, the configuration file, and the block's default keys. A block with a text field open can use the key as text instead.",
+        "If the key calls a method of the block, the call waits for the method to return. If the method fails, the call fails with the same error.",
+        "Only a key bound to a Lua function reaches Lua, and only when it's pressed or repeating. Every other key skips Lua. `client.keymap` reports the bound keys as bindings for `client.key.forward`.",
         "If no Lua function takes the key and the session has no focused block, the key goes nowhere. The call still succeeds, with `handled` set to false.",
         "To send a key sequence, wait until it's complete. Then send its last key as `key` and the keys before it in `prefix`, such as `[\"ctrl+b\"]`. The server doesn't remember keys between requests.",
-        "A key with a `prefix` reaches only the functions bound to that exact sequence. A key without one reaches only the functions bound to that key alone.",
+        "A key with a `prefix` reaches only the functions bound to that exact sequence, and they always come before the block's own bindings. A key without one reaches only the functions bound to that key alone.",
         "If no function takes a key sequence, only `key` goes on to the block. The keys in `prefix` never do.",
         "A Lua function bound to a key may run for 5 seconds. If it raises an error or runs longer, the call fails and the key doesn't reach the block.",
         "If an element of `prefix` isn't a key the server can read, the call fails with `bad_request`, and the message names the element.",
@@ -1163,6 +1259,33 @@
                 "source": {
                   "type": "string",
                   "description": "Where the action is defined, as file:line, such as init.lua:12. Left out when there's no location, as for every action a client declares."
+                },
+                "keys": {
+                  "type": [
+                    "null",
+                    "array"
+                  ],
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "key": {
+                        "type": "string",
+                        "description": "The key to press, such as r, G, ? or ctrl+f. The case of a letter matters. The format is the same as for a binding with a block_type."
+                      },
+                      "args": {
+                        "description": "The arguments that this key performs the action with, as a JSON object. Left out if it passes none."
+                      },
+                      "title": {
+                        "type": "string",
+                        "description": "What this key does, such as Show as Hex. If it is left out, the title of the action says it."
+                      }
+                    },
+                    "required": [
+                      "key"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "description": "The keys that perform the action in a block. These are the default keys of the block, with the changes that the user's configuration makes. If there is room to show only one, use the first. Only the actions of block types have it, and only in the reply to client.keymap. It has no key sequences and no keys in modes, which are only in bindings. Left out if there are none, and by older servers."
                 }
               },
               "required": [
@@ -1204,7 +1327,7 @@
                         "items": {
                           "type": "string"
                         },
-                        "description": "The keys that trigger the binding, such as cmd+k, or cmd+[KeyK] for a key by its position. A key sequence has one element per key, in the order pressed."
+                        "description": "The keys that trigger the binding, such as cmd+k, or cmd+[KeyK] for a key by its position. A key sequence has one element per key, in the order pressed. If block_type is set, this is one key in a different format. It is the character that the key types, such as G, ? or super+k, so G and g are different keys. It can also be a position, such as super+[KeyK]."
                       },
                       "action": {
                         "type": "string",
@@ -1220,6 +1343,10 @@
                       "mode": {
                         "type": "string",
                         "description": "The mode the binding belongs to, such as resize. The binding applies only while that mode is active. Left out for a binding outside every mode."
+                      },
+                      "block_type": {
+                        "type": "string",
+                        "description": "The block type that the binding belongs to, such as com.superlogical.fs. The server matches the key and performs the action, so a client must not. If a block of this type has focus, send the key to the block as if it had no binding, and ignore the bindings that follow. Otherwise, go on to the next binding. Left out for all other bindings, and by older servers. Ignored in a request."
                       }
                     },
                     "required": [
@@ -1300,7 +1427,7 @@
                         "items": {
                           "type": "string"
                         },
-                        "description": "The keys that trigger the binding, such as cmd+k, or cmd+[KeyK] for a key by its position. A key sequence has one element per key, in the order pressed."
+                        "description": "The keys that trigger the binding, such as cmd+k, or cmd+[KeyK] for a key by its position. A key sequence has one element per key, in the order pressed. If block_type is set, this is one key in a different format. It is the character that the key types, such as G, ? or super+k, so G and g are different keys. It can also be a position, such as super+[KeyK]."
                       },
                       "action": {
                         "type": "string",
@@ -1316,6 +1443,10 @@
                       "mode": {
                         "type": "string",
                         "description": "The mode the binding belongs to, such as resize. The binding applies only while that mode is active. Left out for a binding outside every mode."
+                      },
+                      "block_type": {
+                        "type": "string",
+                        "description": "The block type that the binding belongs to, such as com.superlogical.fs. The server matches the key and performs the action, so a client must not. If a block of this type has focus, send the key to the block as if it had no binding, and ignore the bindings that follow. Otherwise, go on to the next binding. Left out for all other bindings, and by older servers. Ignored in a request."
                       }
                     },
                     "required": [
@@ -1390,7 +1521,7 @@
                   "items": {
                     "type": "string"
                   },
-                  "description": "The keys that trigger the binding, such as cmd+k, or cmd+[KeyK] for a key by its position. A key sequence has one element per key, in the order pressed."
+                  "description": "The keys that trigger the binding, such as cmd+k, or cmd+[KeyK] for a key by its position. A key sequence has one element per key, in the order pressed. If block_type is set, this is one key in a different format. It is the character that the key types, such as G, ? or super+k, so G and g are different keys. It can also be a position, such as super+[KeyK]."
                 },
                 "action": {
                   "type": "string",
@@ -1406,6 +1537,10 @@
                 "mode": {
                   "type": "string",
                   "description": "The mode the binding belongs to, such as resize. The binding applies only while that mode is active. Left out for a binding outside every mode."
+                },
+                "block_type": {
+                  "type": "string",
+                  "description": "The block type that the binding belongs to, such as com.superlogical.fs. The server matches the key and performs the action, so a client must not. If a block of this type has focus, send the key to the block as if it had no binding, and ignore the bindings that follow. Otherwise, go on to the next binding. Left out for all other bindings, and by older servers. Ignored in a request."
                 }
               },
               "required": [
@@ -1499,6 +1634,33 @@
                 "source": {
                   "type": "string",
                   "description": "Where the action is defined, as file:line, such as init.lua:12. Left out when there's no location, as for every action a client declares."
+                },
+                "keys": {
+                  "type": [
+                    "null",
+                    "array"
+                  ],
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "key": {
+                        "type": "string",
+                        "description": "The key to press, such as r, G, ? or ctrl+f. The case of a letter matters. The format is the same as for a binding with a block_type."
+                      },
+                      "args": {
+                        "description": "The arguments that this key performs the action with, as a JSON object. Left out if it passes none."
+                      },
+                      "title": {
+                        "type": "string",
+                        "description": "What this key does, such as Show as Hex. If it is left out, the title of the action says it."
+                      }
+                    },
+                    "required": [
+                      "key"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "description": "The keys that perform the action in a block. These are the default keys of the block, with the changes that the user's configuration makes. If there is room to show only one, use the first. Only the actions of block types have it, and only in the reply to client.keymap. It has no key sequences and no keys in modes, which are only in bindings. Left out if there are none, and by older servers."
                 }
               },
               "required": [
@@ -1571,7 +1733,7 @@
               },
               "hash": {
                 "type": "string",
-                "description": "Identifies the keymap the configuration produced in this load, as a SHA-256 in lowercase hexadecimal. A load that produces the same keymap has the same hash. Empty if there's no file."
+                "description": "Identifies the server's part of your keymap, as a SHA-256 in lowercase hexadecimal. It covers the configuration file, and the actions and default keys of the server's block types. If hash and instance_id are the same as before, a keymap you kept is current."
               }
             },
             "description": "The configuration file the keymap came from. Present even when the file doesn't exist, so you can tell the user where to create it.",
@@ -1617,13 +1779,15 @@
         "The server warns about a `client.mode.enter` binding whose `name` argument isn't a mode in the keymap, and about a declared mode with nothing bound in it.",
         "An empty request returns the bindings of the configuration file and this client's scripts, without checking for unknown actions or wrong arguments.",
         "When `actions` isn't empty, the server adds its own actions before checking: those the configuration file defines with `rex.action`, every block method, and every block action. A binding to one of these is never reported as unknown.",
-        "A binding with wrong arguments is kept, with a warning. A binding to a block method must pass arguments that match the method's input schema, and passing none counts as `{}`. A binding to a block action, or to a method with no input schema, must pass no arguments.",
+        "A binding with wrong arguments is kept, with a warning. A binding to a block method must pass arguments that match the method's input schema, and passing none counts as `{}`. A binding to a block action, or to a method with no input schema, must pass no arguments. There is one exception: if a block action has the same name as its method, a binding with a `block_type` can pass arguments that match the method's input schema.",
         "A binding to an action from the configuration file must match the `args` schema the action declares, if it declares one. The client's own actions aren't checked, because the client checks their arguments itself.",
         "`actions` in the result lists the configuration file's actions in the order it defines them, then each creator's methods and block actions, sorted by creator and then by method name. It doesn't repeat the actions you sent.",
         "A block method in `actions` has no `title`, and its `args` is its input schema. Bind it, but don't show it in a menu. A block action has a `title` and no `args`.",
         "`server_actions` changes only what `actions` lists in the result, not which actions bindings are checked against.",
         "To show a diagnostic next to the binding it's about, match its `action`, `key`, and `mode` to the binding's.",
-        "A client can keep using a stored result while its request is unchanged and `config.instance_id` and `config.hash` both match. Call this method again after every `client.set_script` call, and after every `keymap_changed` event whose `hash` differs from the stored one."
+        "A client can keep using a stored result while its request is unchanged and `config.instance_id` and `config.hash` both match. Call this method again after every `client.set_script` call, and after every `keymap_changed` event whose `hash` differs from the stored one.",
+        "`config.hash` covers the actions and default keys of the server's block types as well as the configuration file. If a plugin changes them, for example by adding a block type, you receive a `keymap_changed` event.",
+        "If a `keymap_changed` event arrives while you wait for a result, compare its `hash` with the result's `config.hash`. If they differ, the result may be out of date, so call this method again."
       ]
     },
     {
@@ -2226,7 +2390,7 @@
     },
     {
       "name": "focus_history.reverse",
-      "description": "Step back through the focus changes the calling principal made.",
+      "description": "The former name of server.focus_history.reverse, which new code should call instead. Both do the same thing.",
       "invoke": {
         "method": "focus_history.reverse"
       },
@@ -2839,9 +3003,131 @@
         "A mistake that stops the file from loading, such as a Lua syntax error, doesn't fail the call. The server keeps the bindings, actions, and hosts from the last load that worked, and `diagnostics` reports the mistake.",
         "If the file no longer exists, the reload removes the bindings, actions, and hosts it used to declare. That isn't an error.",
         "`diagnostics` lists only problems in the file itself. A problem that depends on a client, such as a binding to an action that client doesn't have, is reported by `client.keymap` instead.",
-        "After the load, every connected client receives a `keymap_changed` event with the new `generation` and `hash`. A client can keep its keymap if its last `client.keymap` result has the same `hash` and came from the same server process, that is, the same `instance_id`.",
+        "After the load, every connected client receives a `keymap_changed` event with the new `generation` and `hash`. If the load starts, restarts, or stops any plugins, the event can take a few seconds. A client can keep its keymap if its last `client.keymap` result has the same `hash` and came from the same server process, that is, the same `instance_id`.",
         "If the reload changes the host list, such as by adding or removing a `rex.host` declaration, every connected client also receives a `hosts_changed` event.",
         "The server accepts this method only over its local Unix socket, or its named pipe on Windows. Over any other connection, such as TCP or Tailscale, the call fails with status 403."
+      ]
+    },
+    {
+      "name": "server.focus_history.reverse",
+      "description": "Step back through the focus changes the calling principal made.",
+      "invoke": {
+        "method": "server.focus_history.reverse"
+      },
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "session_id": {
+            "type": "string",
+            "description": "Only go back to a block in this session. The client must be attached to it."
+          },
+          "not_session_id": {
+            "type": "string",
+            "description": "Only go back to a block in another session than this one."
+          },
+          "window_id": {
+            "type": "string",
+            "description": "Only go back to a block in this window."
+          },
+          "not_window_id": {
+            "type": "string",
+            "description": "Only go back to a block in another window than this one."
+          },
+          "cursor": {
+            "type": "integer",
+            "description": "The cursor from an earlier result, to keep stepping back from where that call stopped. Leave it out to start from where focus is now.",
+            "minimum": 0
+          }
+        },
+        "additionalProperties": false
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "reversed": {
+            "type": "boolean",
+            "description": "Whether the call moved focus. False means no place the request allows was left to go back to, and the other fields are left out."
+          },
+          "cursor": {
+            "type": "integer",
+            "description": "Pass this as cursor in the next call to keep stepping back.",
+            "minimum": 0
+          },
+          "session_id": {
+            "type": "string",
+            "description": "The session that holds the block focus moved to. It may not be the session the client is showing."
+          },
+          "window_id": {
+            "type": "string",
+            "description": "The window that holds the block focus moved to. It is that session's active window."
+          },
+          "block_id": {
+            "type": "string",
+            "description": "The block focus moved to."
+          }
+        },
+        "required": [
+          "reversed"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "server.pairing.admit",
+      "description": "Let a device open a client's data streams straight on the server that runs a block, without pairing it.",
+      "invoke": {
+        "method": "server.pairing.admit"
+      },
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "device_id": {
+            "type": "string",
+            "description": "The public key the device will connect with, such as nodekey:2de6…. Make a new key for each server."
+          },
+          "session_id": {
+            "type": "string",
+            "description": "With block_id, a block that runs on another server. The call is passed on to that server. Leave both out to admit the device on this server, for the client in the request's forwarded_for."
+          },
+          "block_id": {
+            "type": "string",
+            "description": "The block whose server should admit the device. Set it with session_id."
+          }
+        },
+        "required": [
+          "device_id"
+        ],
+        "additionalProperties": false
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "address": {
+            "type": "string",
+            "description": "The pairing address of the server that admitted the device. Dial it with the key in device_id. Keep it secret and don't log it."
+          }
+        },
+        "required": [
+          "address"
+        ],
+        "additionalProperties": false
+      },
+      "request_example": "{\n  \"device_id\": \"nodekey:2de6d32549084995e0bd5c6a8c0f5b6f6c2f5a8e0d4b7a1c9e3f2a6b8d0c4e71\",\n  \"session_id\": \"session:<uuid>\",\n  \"block_id\": \"block:<uuid>\"\n}",
+      "response_example": "{\"address\": \"rxAQEgNyZXgtcmVsYXktYS5leGFtcGxlLmNvbTo0NDM\"}",
+      "validation_notes": [
+        "`device_id` is the public half of a key that the device makes for this purpose. Make a new key for each server you ask through.",
+        "`session_id` and `block_id` name a block that runs on another server. The call is passed on to that server, which lets the device in and answers with its pairing `address`. The connection must be able to use the session, as for any session method.",
+        "Keep `address` secret, and don't log it or save it. It holds keys that the other server keeps from strangers, as a pairing link does, though it has no token and can't be used to ask to pair.",
+        "Dial `address` with the key, as for a server the device is paired with. The guest can open `/api/data` there and nothing else. It can present the tickets that `data.connect` gives the calling client for blocks on that server. A ticket for another client is refused.",
+        "The other server drops a guest that has had no data stream connected for five minutes. Call again to come back. Calling again is always safe.",
+        "After a reconnect that gave the client a new `client_id`, call again with the same key. The streams the guest opened under the old ID end at once.",
+        "If the block runs on the server that was called, the call fails with `not_supported`. Open the block's data streams on the connection you have.",
+        "Leave out `session_id` and `block_id` only when passing the call on for a client. The server that is called then admits the device itself, for the client in the frame's `forwarded_for`. Without a `forwarded_for` that call fails with `bad_request`. Set both members or neither.",
+        "If the other server's pairing isn't running, the call starts it. That can take up to 30 seconds. If it can't come online, the call fails with `timeout` after 30 seconds, or sooner with `conflict`.",
+        "If the key is already paired with the other server, or another caller admitted it, the call fails with `conflict`. Make a new key.",
+        "If `device_id` is missing or isn't a device ID, the call fails with `bad_request`.",
+        "If the other server can't pair devices, the call fails with `not_supported`. If its device policy turns pairing off, the call fails with `blocked_by_device_policy`.",
+        "Whenever the call fails, open the stream on the connection you have, as before."
       ]
     },
     {
@@ -2863,7 +3149,7 @@
             "properties": {
               "state": {
                 "type": "string",
-                "description": "'off' (no device is paired and no pairing window is open), 'starting' (coming online), or 'on' (paired devices can connect). Treat a value you don't know as 'starting'."
+                "description": "'off' (no device is paired, no guest is admitted, and no pairing window is open), 'starting' (coming online), or 'on' (paired devices can connect). Treat a value you don't know as 'starting'."
               },
               "error": {
                 "type": "string",
@@ -2932,6 +3218,40 @@
                   "additionalProperties": false
                 },
                 "description": "The paired devices, oldest first. Left out when there are none."
+              },
+              "guests": {
+                "type": [
+                  "null",
+                  "array"
+                ],
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "description": "Identifies the device, such as nodekey:7a10…."
+                    },
+                    "client_id": {
+                      "type": "string",
+                      "description": "The client the guest stands for. It is a client of the server that admitted the guest, not of this one."
+                    },
+                    "admitted_at": {
+                      "type": "string",
+                      "description": "When the guest was admitted, as an RFC 3339 timestamp."
+                    },
+                    "connected": {
+                      "type": "boolean",
+                      "description": "True while the guest has a connection to the server open. Left out when it has none."
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "client_id",
+                    "admitted_at"
+                  ],
+                  "additionalProperties": false
+                },
+                "description": "The devices that server.pairing.admit let in without pairing, oldest first. Left out when there are none."
               }
             },
             "description": "The pairing status after the call.",
@@ -2983,7 +3303,7 @@
             "properties": {
               "state": {
                 "type": "string",
-                "description": "'off' (no device is paired and no pairing window is open), 'starting' (coming online), or 'on' (paired devices can connect). Treat a value you don't know as 'starting'."
+                "description": "'off' (no device is paired, no guest is admitted, and no pairing window is open), 'starting' (coming online), or 'on' (paired devices can connect). Treat a value you don't know as 'starting'."
               },
               "error": {
                 "type": "string",
@@ -3052,6 +3372,40 @@
                   "additionalProperties": false
                 },
                 "description": "The paired devices, oldest first. Left out when there are none."
+              },
+              "guests": {
+                "type": [
+                  "null",
+                  "array"
+                ],
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "description": "Identifies the device, such as nodekey:7a10…."
+                    },
+                    "client_id": {
+                      "type": "string",
+                      "description": "The client the guest stands for. It is a client of the server that admitted the guest, not of this one."
+                    },
+                    "admitted_at": {
+                      "type": "string",
+                      "description": "When the guest was admitted, as an RFC 3339 timestamp."
+                    },
+                    "connected": {
+                      "type": "boolean",
+                      "description": "True while the guest has a connection to the server open. Left out when it has none."
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "client_id",
+                    "admitted_at"
+                  ],
+                  "additionalProperties": false
+                },
+                "description": "The devices that server.pairing.admit let in without pairing, oldest first. Left out when there are none."
               }
             },
             "description": "The pairing status after the call.",
@@ -3103,7 +3457,7 @@
             "properties": {
               "state": {
                 "type": "string",
-                "description": "'off' (no device is paired and no pairing window is open), 'starting' (coming online), or 'on' (paired devices can connect). Treat a value you don't know as 'starting'."
+                "description": "'off' (no device is paired, no guest is admitted, and no pairing window is open), 'starting' (coming online), or 'on' (paired devices can connect). Treat a value you don't know as 'starting'."
               },
               "error": {
                 "type": "string",
@@ -3172,6 +3526,40 @@
                   "additionalProperties": false
                 },
                 "description": "The paired devices, oldest first. Left out when there are none."
+              },
+              "guests": {
+                "type": [
+                  "null",
+                  "array"
+                ],
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "description": "Identifies the device, such as nodekey:7a10…."
+                    },
+                    "client_id": {
+                      "type": "string",
+                      "description": "The client the guest stands for. It is a client of the server that admitted the guest, not of this one."
+                    },
+                    "admitted_at": {
+                      "type": "string",
+                      "description": "When the guest was admitted, as an RFC 3339 timestamp."
+                    },
+                    "connected": {
+                      "type": "boolean",
+                      "description": "True while the guest has a connection to the server open. Left out when it has none."
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "client_id",
+                    "admitted_at"
+                  ],
+                  "additionalProperties": false
+                },
+                "description": "The devices that server.pairing.admit let in without pairing, oldest first. Left out when there are none."
               }
             },
             "description": "The pairing status after the call.",
@@ -3232,7 +3620,7 @@
             "properties": {
               "state": {
                 "type": "string",
-                "description": "'off' (no device is paired and no pairing window is open), 'starting' (coming online), or 'on' (paired devices can connect). Treat a value you don't know as 'starting'."
+                "description": "'off' (no device is paired, no guest is admitted, and no pairing window is open), 'starting' (coming online), or 'on' (paired devices can connect). Treat a value you don't know as 'starting'."
               },
               "error": {
                 "type": "string",
@@ -3301,6 +3689,40 @@
                   "additionalProperties": false
                 },
                 "description": "The paired devices, oldest first. Left out when there are none."
+              },
+              "guests": {
+                "type": [
+                  "null",
+                  "array"
+                ],
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "description": "Identifies the device, such as nodekey:7a10…."
+                    },
+                    "client_id": {
+                      "type": "string",
+                      "description": "The client the guest stands for. It is a client of the server that admitted the guest, not of this one."
+                    },
+                    "admitted_at": {
+                      "type": "string",
+                      "description": "When the guest was admitted, as an RFC 3339 timestamp."
+                    },
+                    "connected": {
+                      "type": "boolean",
+                      "description": "True while the guest has a connection to the server open. Left out when it has none."
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "client_id",
+                    "admitted_at"
+                  ],
+                  "additionalProperties": false
+                },
+                "description": "The devices that server.pairing.admit let in without pairing, oldest first. Left out when there are none."
               }
             },
             "description": "The pairing status after the call.",
@@ -3354,7 +3776,7 @@
             "properties": {
               "state": {
                 "type": "string",
-                "description": "'off' (no device is paired and no pairing window is open), 'starting' (coming online), or 'on' (paired devices can connect). Treat a value you don't know as 'starting'."
+                "description": "'off' (no device is paired, no guest is admitted, and no pairing window is open), 'starting' (coming online), or 'on' (paired devices can connect). Treat a value you don't know as 'starting'."
               },
               "error": {
                 "type": "string",
@@ -3423,6 +3845,40 @@
                   "additionalProperties": false
                 },
                 "description": "The paired devices, oldest first. Left out when there are none."
+              },
+              "guests": {
+                "type": [
+                  "null",
+                  "array"
+                ],
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "description": "Identifies the device, such as nodekey:7a10…."
+                    },
+                    "client_id": {
+                      "type": "string",
+                      "description": "The client the guest stands for. It is a client of the server that admitted the guest, not of this one."
+                    },
+                    "admitted_at": {
+                      "type": "string",
+                      "description": "When the guest was admitted, as an RFC 3339 timestamp."
+                    },
+                    "connected": {
+                      "type": "boolean",
+                      "description": "True while the guest has a connection to the server open. Left out when it has none."
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "client_id",
+                    "admitted_at"
+                  ],
+                  "additionalProperties": false
+                },
+                "description": "The devices that server.pairing.admit let in without pairing, oldest first. Left out when there are none."
               }
             },
             "description": "The pairing status after the call.",
@@ -3613,7 +4069,7 @@
             "properties": {
               "state": {
                 "type": "string",
-                "description": "'off' (no device is paired and no pairing window is open), 'starting' (coming online), or 'on' (paired devices can connect). Treat a value you don't know as 'starting'."
+                "description": "'off' (no device is paired, no guest is admitted, and no pairing window is open), 'starting' (coming online), or 'on' (paired devices can connect). Treat a value you don't know as 'starting'."
               },
               "error": {
                 "type": "string",
@@ -3682,6 +4138,40 @@
                   "additionalProperties": false
                 },
                 "description": "The paired devices, oldest first. Left out when there are none."
+              },
+              "guests": {
+                "type": [
+                  "null",
+                  "array"
+                ],
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "description": "Identifies the device, such as nodekey:7a10…."
+                    },
+                    "client_id": {
+                      "type": "string",
+                      "description": "The client the guest stands for. It is a client of the server that admitted the guest, not of this one."
+                    },
+                    "admitted_at": {
+                      "type": "string",
+                      "description": "When the guest was admitted, as an RFC 3339 timestamp."
+                    },
+                    "connected": {
+                      "type": "boolean",
+                      "description": "True while the guest has a connection to the server open. Left out when it has none."
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "client_id",
+                    "admitted_at"
+                  ],
+                  "additionalProperties": false
+                },
+                "description": "The devices that server.pairing.admit let in without pairing, oldest first. Left out when there are none."
               }
             },
             "description": "The status of pairing: whether paired devices can reach the server, a device that is asking to pair, and the paired devices. Present only when the server can pair and the caller connected through the server's Unix socket or named pipe, where pairing is managed.",
@@ -3712,7 +4202,7 @@
               },
               "hash": {
                 "type": "string",
-                "description": "Identifies the keymap the configuration produced in this load, as a SHA-256 in lowercase hexadecimal. A load that produces the same keymap has the same hash. Empty if there's no file."
+                "description": "Identifies the server's part of every client's keymap, as a SHA-256 in lowercase hexadecimal. It covers the configuration file, and the actions and default keys of the server's block types. It matches config.hash in client.keymap."
               }
             },
             "description": "The configuration file the server loaded most recently. Always present, even when there is no file.",
@@ -4286,7 +4776,7 @@
       "response_example": "{\n  \"pid\": 1234,\n  \"instance_id\": \"7d7e9aca-9a92-41b1-b849-418e76d8f84b\",\n  \"host_id\": \"0e9d6c1f-4a3b-4a52-9c85-2f6d3f6f2f10\",\n  \"started_at\": \"2026-08-13T12:00:00Z\",\n  \"exit_empty\": false,\n  \"session_count\": 2,\n  \"tailscale\": {\n    \"state\": \"running\",\n    \"dns_name\": \"rex.tail1234.ts.net\",\n    \"account\": {\n      \"login_name\": \"alice@example.com\"\n    },\n    \"tailnet_name\": \"Superlogical\",\n    \"allow_tailnet_members\": false,\n    \"https\": {\n      \"state\": \"available\",\n      \"url\": \"https://rex.tail1234.ts.net\"\n    }\n  },\n  \"pairing\": {\n    \"state\": \"on\",\n    \"open_until\": \"2026-11-29T17:07:31Z\",\n    \"request\": {\n      \"device_id\": \"nodekey:2de6d32549084995e0bd5c6a8c0f5b6f6c2f5a8e0d4b7a1c9e3f2a6b8d0c4e71\",\n      \"name\": \"Jack's iPhone\",\n      \"code\": \"493817\",\n      \"requested_at\": \"2026-11-29T17:03:12Z\"\n    },\n    \"devices\": [\n      {\n        \"id\": \"nodekey:7a109845690c9307f1bd670b7e174241b8d395740237fe34abd5d20f010b9d26\",\n        \"name\": \"laptop\",\n        \"paired_at\": \"2026-11-28T09:12:40Z\",\n        \"connected\": true\n      }\n    ]\n  },\n  \"config\": {\n    \"generation\": 3,\n    \"hash\": \"a3f1c0de5b7e2a94c6d8f0e1b2a3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5\"\n  }\n}",
       "validation_notes": [
         "Two servers report the same `host_id` only when they see the same files, as two servers run by one user on one machine usually do. If the values differ, or either one is missing, assume the servers don't share files. The value means nothing else.",
-        "`config` describes the last load of the configuration file. Its `generation` and `hash` match the `config` of a `client.keymap` result taken at the same moment.",
+        "`config.generation` counts the loads of the configuration file. `config.hash` covers what the last load produced and the actions and default keys of the server's block types. Both match the `config` of a `client.keymap` result taken at the same moment.",
         "A client that saved a keymap can compare `config.hash` and `instance_id` with the values it saved. If either differs, call `client.keymap` again.",
         "Later changes to `tailscale` arrive as `tailscale_status_changed` events, which only connections that called `session.attach_all` or `session.bootstrap` receive.",
         "`pairing` appears only for a caller that connected through the server's Unix socket or named pipe, because only those callers may manage pairing. Every other caller, such as one over built-in Tailscale or a paired device, gets no `pairing`, just as on a server that can't pair devices. No event reports changes to it, so call `server.status` again to see them. It never holds the pairing link."
@@ -5725,7 +6215,7 @@
                 "properties": {
                   "state": {
                     "type": "string",
-                    "description": "'off' (no device is paired and no pairing window is open), 'starting' (coming online), or 'on' (paired devices can connect). Treat a value you don't know as 'starting'."
+                    "description": "'off' (no device is paired, no guest is admitted, and no pairing window is open), 'starting' (coming online), or 'on' (paired devices can connect). Treat a value you don't know as 'starting'."
                   },
                   "error": {
                     "type": "string",
@@ -5794,6 +6284,40 @@
                       "additionalProperties": false
                     },
                     "description": "The paired devices, oldest first. Left out when there are none."
+                  },
+                  "guests": {
+                    "type": [
+                      "null",
+                      "array"
+                    ],
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "description": "Identifies the device, such as nodekey:7a10…."
+                        },
+                        "client_id": {
+                          "type": "string",
+                          "description": "The client the guest stands for. It is a client of the server that admitted the guest, not of this one."
+                        },
+                        "admitted_at": {
+                          "type": "string",
+                          "description": "When the guest was admitted, as an RFC 3339 timestamp."
+                        },
+                        "connected": {
+                          "type": "boolean",
+                          "description": "True while the guest has a connection to the server open. Left out when it has none."
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "client_id",
+                        "admitted_at"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "description": "The devices that server.pairing.admit let in without pairing, oldest first. Left out when there are none."
                   }
                 },
                 "description": "The status of pairing: whether paired devices can reach the server, a device that is asking to pair, and the paired devices. Present only when the server can pair and the caller connected through the server's Unix socket or named pipe, where pairing is managed.",
@@ -5824,7 +6348,7 @@
                   },
                   "hash": {
                     "type": "string",
-                    "description": "Identifies the keymap the configuration produced in this load, as a SHA-256 in lowercase hexadecimal. A load that produces the same keymap has the same hash. Empty if there's no file."
+                    "description": "Identifies the server's part of every client's keymap, as a SHA-256 in lowercase hexadecimal. It covers the configuration file, and the actions and default keys of the server's block types. It matches config.hash in client.keymap."
                   }
                 },
                 "description": "The configuration file the server loaded most recently. Always present, even when there is no file.",
@@ -7565,6 +8089,39 @@
                     "output_schema": {
                       "description": "A JSON Schema for the method's result."
                     },
+                    "action": {
+                      "type": [
+                        "null",
+                        "object"
+                      ],
+                      "properties": {
+                        "title": {
+                          "type": "string",
+                          "description": "The name to show people, such as Go to Folder."
+                        },
+                        "description": {
+                          "type": "string",
+                          "description": "A sentence about what the action does."
+                        },
+                        "category": {
+                          "type": "string",
+                          "description": "A group of related actions, such as Pane."
+                        },
+                        "keywords": {
+                          "type": "string",
+                          "description": "More words to search for the action by, separated by spaces."
+                        },
+                        "repeats": {
+                          "type": "boolean",
+                          "description": "True if holding the key down should run the action again, as holding an arrow key does."
+                        }
+                      },
+                      "description": "Describes the method to people, if it is an action that they can perform. Left out if the method is meant only for programs, and by older servers.",
+                      "required": [
+                        "title"
+                      ],
+                      "additionalProperties": false
+                    },
                     "actions": {
                       "type": [
                         "null",
@@ -7612,6 +8169,39 @@
                   },
                   "additionalProperties": false
                 }
+              },
+              "keys": {
+                "type": [
+                  "null",
+                  "array"
+                ],
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "key": {
+                      "type": "string",
+                      "description": "The key to press. This is the character that the key types, such as r, G or ?, or a name, such as enter, space or pgdown. Modifiers come first, as in ctrl+c or ctrl+alt+x. They are ctrl, alt, shift and super. The case of a letter matters. If you can't read a key, skip the entry and keep the others."
+                    },
+                    "action": {
+                      "type": "string",
+                      "description": "The name of the action that the key performs, which is the short name of the method it calls. If you don't know the method, skip the entry and keep the others."
+                    },
+                    "args": {
+                      "description": "The arguments the method is called with when the key is pressed. Left out when the key supplies none. If the method requires some, the block can ask the person for them."
+                    },
+                    "title": {
+                      "type": "string",
+                      "description": "What the key does, such as Show as Hex."
+                    }
+                  },
+                  "required": [
+                    "key",
+                    "action",
+                    "title"
+                  ],
+                  "additionalProperties": false
+                },
+                "description": "The default keys of the blocks. The block handles them itself. If several entries have the same key, pressing it performs the first one whose action applies at that moment. Left out when there are none, and by older servers."
               }
             },
             "description": "The methods and events the block provides.",
@@ -13954,6 +14544,42 @@
       ],
       "methods": [
         {
+          "name": "clear_filter",
+          "description": "Remove the filter, and show the whole list again. The call fails with the error code conflict if the list has no filter.",
+          "invoke": {
+            "method": "com.superlogical.viewer.clear_filter"
+          },
+          "args_schema": {
+            "type": "object",
+            "additionalProperties": false
+          },
+          "output_schema": {
+            "type": "object",
+            "additionalProperties": false
+          },
+          "validation_notes": [
+            "Call it as `com.superlogical.viewer.clear_filter` with `session_id`, `block_id`, and this method's own arguments under `args`."
+          ]
+        },
+        {
+          "name": "close",
+          "description": "Close the viewer, and with it the block.",
+          "invoke": {
+            "method": "com.superlogical.viewer.close"
+          },
+          "args_schema": {
+            "type": "object",
+            "additionalProperties": false
+          },
+          "output_schema": {
+            "type": "object",
+            "additionalProperties": false
+          },
+          "validation_notes": [
+            "Call it as `com.superlogical.viewer.close` with `session_id`, `block_id`, and this method's own arguments under `args`."
+          ]
+        },
+        {
           "name": "drop",
           "description": "Tells the block that items were dropped on the cell at. Leave at out for a drop with no position, such as a paste. The output is empty when the block needs nothing more. An error with the code refused means the block declined the items, and its message says why. Call it only on a block whose flavor lists drop.",
           "invoke": {
@@ -14071,6 +14697,105 @@
           ]
         },
         {
+          "name": "filter",
+          "description": "Show only the names in the list that contain the given text. If the list was hidden, this also shows it. The file on the screen does not change, even if its name does not match. The filter stays until clear_filter is called or the viewer gets another list. The call fails with the error code conflict if there is no list.",
+          "invoke": {
+            "method": "com.superlogical.viewer.filter"
+          },
+          "args_schema": {
+            "type": "object",
+            "properties": {
+              "text": {
+                "type": "string",
+                "description": "The text that a name must contain to stay in the list. Case does not matter. To show every name again, call clear_filter."
+              }
+            },
+            "required": [
+              "text"
+            ],
+            "additionalProperties": false
+          },
+          "output_schema": {
+            "type": "object",
+            "additionalProperties": false
+          },
+          "validation_notes": [
+            "Call it as `com.superlogical.viewer.filter` with `session_id`, `block_id`, and this method's own arguments under `args`."
+          ]
+        },
+        {
+          "name": "go_parent",
+          "description": "Go back from a file to the archive or folder that it is in. The call fails with the error code conflict if the viewer has not gone into an archive or folder.",
+          "invoke": {
+            "method": "com.superlogical.viewer.go_parent"
+          },
+          "args_schema": {
+            "type": "object",
+            "additionalProperties": false
+          },
+          "output_schema": {
+            "type": "object",
+            "additionalProperties": false
+          },
+          "validation_notes": [
+            "Call it as `com.superlogical.viewer.go_parent` with `session_id`, `block_id`, and this method's own arguments under `args`."
+          ]
+        },
+        {
+          "name": "half_page_down",
+          "description": "Scroll down half a page. The call fails with the error code conflict if there is nothing to scroll, or while a view is loading.",
+          "invoke": {
+            "method": "com.superlogical.viewer.half_page_down"
+          },
+          "args_schema": {
+            "type": "object",
+            "additionalProperties": false
+          },
+          "output_schema": {
+            "type": "object",
+            "additionalProperties": false
+          },
+          "validation_notes": [
+            "Call it as `com.superlogical.viewer.half_page_down` with `session_id`, `block_id`, and this method's own arguments under `args`."
+          ]
+        },
+        {
+          "name": "half_page_up",
+          "description": "Scroll up half a page. The call fails with the error code conflict if there is nothing to scroll, or while a view is loading.",
+          "invoke": {
+            "method": "com.superlogical.viewer.half_page_up"
+          },
+          "args_schema": {
+            "type": "object",
+            "additionalProperties": false
+          },
+          "output_schema": {
+            "type": "object",
+            "additionalProperties": false
+          },
+          "validation_notes": [
+            "Call it as `com.superlogical.viewer.half_page_up` with `session_id`, `block_id`, and this method's own arguments under `args`."
+          ]
+        },
+        {
+          "name": "next_view",
+          "description": "Show the file in the next view that can show it. After the last view comes the first one. The call returns before the view has loaded. It fails with the error code conflict if no other view can show the file, or if the viewer has not found the type of the file yet.",
+          "invoke": {
+            "method": "com.superlogical.viewer.next_view"
+          },
+          "args_schema": {
+            "type": "object",
+            "additionalProperties": false
+          },
+          "output_schema": {
+            "type": "object",
+            "additionalProperties": false
+          },
+          "validation_notes": [
+            "Call it as `com.superlogical.viewer.next_view` with `session_id`, `block_id`, and this method's own arguments under `args`."
+          ]
+        },
+        {
           "name": "open",
           "description": "Shows items in the block, starting with the one at index. The output is empty if the block accepts them. It sets declined if another block should be tried instead. An error with the code refused means the block can't show them, and its message says why. Call it only on a block whose flavor lists open.",
           "invoke": {
@@ -14137,6 +14862,489 @@
           },
           "validation_notes": [
             "Call it as `com.superlogical.viewer.open` with `session_id`, `block_id`, and this method's own arguments under `args`."
+          ]
+        },
+        {
+          "name": "open_entry",
+          "description": "Go into the archive or folder on the screen, and show one of the files in it. That is the file that was shown last, or the first one. The call returns before the file has loaded. It fails with the error code conflict if there is nothing to go into, and with the error code refused if the archive or folder is itself inside another one.",
+          "invoke": {
+            "method": "com.superlogical.viewer.open_entry"
+          },
+          "args_schema": {
+            "type": "object",
+            "additionalProperties": false
+          },
+          "output_schema": {
+            "type": "object",
+            "additionalProperties": false
+          },
+          "validation_notes": [
+            "Call it as `com.superlogical.viewer.open_entry` with `session_id`, `block_id`, and this method's own arguments under `args`."
+          ]
+        },
+        {
+          "name": "page_down",
+          "description": "Scroll down one page. The call fails with the error code conflict if there is nothing to scroll, or while a view is loading.",
+          "invoke": {
+            "method": "com.superlogical.viewer.page_down"
+          },
+          "args_schema": {
+            "type": "object",
+            "additionalProperties": false
+          },
+          "output_schema": {
+            "type": "object",
+            "additionalProperties": false
+          },
+          "validation_notes": [
+            "Call it as `com.superlogical.viewer.page_down` with `session_id`, `block_id`, and this method's own arguments under `args`."
+          ]
+        },
+        {
+          "name": "page_up",
+          "description": "Scroll up one page. The call fails with the error code conflict if there is nothing to scroll, or while a view is loading.",
+          "invoke": {
+            "method": "com.superlogical.viewer.page_up"
+          },
+          "args_schema": {
+            "type": "object",
+            "additionalProperties": false
+          },
+          "output_schema": {
+            "type": "object",
+            "additionalProperties": false
+          },
+          "validation_notes": [
+            "Call it as `com.superlogical.viewer.page_up` with `session_id`, `block_id`, and this method's own arguments under `args`."
+          ]
+        },
+        {
+          "name": "previous_view",
+          "description": "Show the file in the previous view that can show it. Before the first view comes the last one. The call returns before the view has loaded. It fails with the error code conflict if no other view can show the file, or if the viewer has not found the type of the file yet.",
+          "invoke": {
+            "method": "com.superlogical.viewer.previous_view"
+          },
+          "args_schema": {
+            "type": "object",
+            "additionalProperties": false
+          },
+          "output_schema": {
+            "type": "object",
+            "additionalProperties": false
+          },
+          "validation_notes": [
+            "Call it as `com.superlogical.viewer.previous_view` with `session_id`, `block_id`, and this method's own arguments under `args`."
+          ]
+        },
+        {
+          "name": "reload",
+          "description": "Read the file again. This also finds its type again, in case the file has changed. The view keeps its position. The call returns before the file has loaded. It fails with the error code conflict if there is no file to read.",
+          "invoke": {
+            "method": "com.superlogical.viewer.reload"
+          },
+          "args_schema": {
+            "type": "object",
+            "additionalProperties": false
+          },
+          "output_schema": {
+            "type": "object",
+            "additionalProperties": false
+          },
+          "validation_notes": [
+            "Call it as `com.superlogical.viewer.reload` with `session_id`, `block_id`, and this method's own arguments under `args`."
+          ]
+        },
+        {
+          "name": "scroll_down",
+          "description": "Scroll down one row. The call fails with the error code conflict if there is nothing to scroll, or while a view is loading.",
+          "invoke": {
+            "method": "com.superlogical.viewer.scroll_down"
+          },
+          "args_schema": {
+            "type": "object",
+            "additionalProperties": false
+          },
+          "output_schema": {
+            "type": "object",
+            "additionalProperties": false
+          },
+          "validation_notes": [
+            "Call it as `com.superlogical.viewer.scroll_down` with `session_id`, `block_id`, and this method's own arguments under `args`."
+          ]
+        },
+        {
+          "name": "scroll_left",
+          "description": "Scroll half the width of the pane to the left. The call fails with the error code conflict if there is nothing to scroll, or while a view is loading.",
+          "invoke": {
+            "method": "com.superlogical.viewer.scroll_left"
+          },
+          "args_schema": {
+            "type": "object",
+            "additionalProperties": false
+          },
+          "output_schema": {
+            "type": "object",
+            "additionalProperties": false
+          },
+          "validation_notes": [
+            "Call it as `com.superlogical.viewer.scroll_left` with `session_id`, `block_id`, and this method's own arguments under `args`."
+          ]
+        },
+        {
+          "name": "scroll_right",
+          "description": "Scroll half the width of the pane to the right. The call fails with the error code conflict if there is nothing to scroll, or while a view is loading.",
+          "invoke": {
+            "method": "com.superlogical.viewer.scroll_right"
+          },
+          "args_schema": {
+            "type": "object",
+            "additionalProperties": false
+          },
+          "output_schema": {
+            "type": "object",
+            "additionalProperties": false
+          },
+          "validation_notes": [
+            "Call it as `com.superlogical.viewer.scroll_right` with `session_id`, `block_id`, and this method's own arguments under `args`."
+          ]
+        },
+        {
+          "name": "scroll_to_bottom",
+          "description": "Go to the end of the file. The call fails with the error code conflict if there is nothing to scroll, or while a view is loading.",
+          "invoke": {
+            "method": "com.superlogical.viewer.scroll_to_bottom"
+          },
+          "args_schema": {
+            "type": "object",
+            "additionalProperties": false
+          },
+          "output_schema": {
+            "type": "object",
+            "additionalProperties": false
+          },
+          "validation_notes": [
+            "Call it as `com.superlogical.viewer.scroll_to_bottom` with `session_id`, `block_id`, and this method's own arguments under `args`."
+          ]
+        },
+        {
+          "name": "scroll_to_top",
+          "description": "Go to the start of the file. The call fails with the error code conflict if there is nothing to scroll, or while a view is loading.",
+          "invoke": {
+            "method": "com.superlogical.viewer.scroll_to_top"
+          },
+          "args_schema": {
+            "type": "object",
+            "additionalProperties": false
+          },
+          "output_schema": {
+            "type": "object",
+            "additionalProperties": false
+          },
+          "validation_notes": [
+            "Call it as `com.superlogical.viewer.scroll_to_top` with `session_id`, `block_id`, and this method's own arguments under `args`."
+          ]
+        },
+        {
+          "name": "scroll_up",
+          "description": "Scroll up one row. The call fails with the error code conflict if there is nothing to scroll, or while a view is loading.",
+          "invoke": {
+            "method": "com.superlogical.viewer.scroll_up"
+          },
+          "args_schema": {
+            "type": "object",
+            "additionalProperties": false
+          },
+          "output_schema": {
+            "type": "object",
+            "additionalProperties": false
+          },
+          "validation_notes": [
+            "Call it as `com.superlogical.viewer.scroll_up` with `session_id`, `block_id`, and this method's own arguments under `args`."
+          ]
+        },
+        {
+          "name": "select_first",
+          "description": "Show the first file in the list. The list holds the items that the viewer was given, or the contents of an archive or folder. The call returns before the file has loaded. It fails with the error code conflict if there is no list, or no file to move to.",
+          "invoke": {
+            "method": "com.superlogical.viewer.select_first"
+          },
+          "args_schema": {
+            "type": "object",
+            "additionalProperties": false
+          },
+          "output_schema": {
+            "type": "object",
+            "additionalProperties": false
+          },
+          "validation_notes": [
+            "Call it as `com.superlogical.viewer.select_first` with `session_id`, `block_id`, and this method's own arguments under `args`."
+          ]
+        },
+        {
+          "name": "select_last",
+          "description": "Show the last file in the list. The list holds the items that the viewer was given, or the contents of an archive or folder. The call returns before the file has loaded. It fails with the error code conflict if there is no list, or no file to move to.",
+          "invoke": {
+            "method": "com.superlogical.viewer.select_last"
+          },
+          "args_schema": {
+            "type": "object",
+            "additionalProperties": false
+          },
+          "output_schema": {
+            "type": "object",
+            "additionalProperties": false
+          },
+          "validation_notes": [
+            "Call it as `com.superlogical.viewer.select_last` with `session_id`, `block_id`, and this method's own arguments under `args`."
+          ]
+        },
+        {
+          "name": "select_next",
+          "description": "Show the next file in the list. The list holds the items that the viewer was given, or the contents of an archive or folder. The call returns before the file has loaded. It fails with the error code conflict if there is no list, or no file to move to.",
+          "invoke": {
+            "method": "com.superlogical.viewer.select_next"
+          },
+          "args_schema": {
+            "type": "object",
+            "additionalProperties": false
+          },
+          "output_schema": {
+            "type": "object",
+            "additionalProperties": false
+          },
+          "validation_notes": [
+            "Call it as `com.superlogical.viewer.select_next` with `session_id`, `block_id`, and this method's own arguments under `args`."
+          ]
+        },
+        {
+          "name": "select_previous",
+          "description": "Show the previous file in the list. The list holds the items that the viewer was given, or the contents of an archive or folder. The call returns before the file has loaded. It fails with the error code conflict if there is no list, or no file to move to.",
+          "invoke": {
+            "method": "com.superlogical.viewer.select_previous"
+          },
+          "args_schema": {
+            "type": "object",
+            "additionalProperties": false
+          },
+          "output_schema": {
+            "type": "object",
+            "additionalProperties": false
+          },
+          "validation_notes": [
+            "Call it as `com.superlogical.viewer.select_previous` with `session_id`, `block_id`, and this method's own arguments under `args`."
+          ]
+        },
+        {
+          "name": "shortcuts",
+          "description": "List what a person can do in the block now, and the keys for it.",
+          "invoke": {
+            "method": "com.superlogical.viewer.shortcuts"
+          },
+          "args_schema": {
+            "type": "object",
+            "additionalProperties": false
+          },
+          "output_schema": {
+            "type": "object",
+            "properties": {
+              "actions": {
+                "type": [
+                  "null",
+                  "array"
+                ],
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "method": {
+                      "type": "string",
+                      "description": "The method that performs the action."
+                    },
+                    "args": {
+                      "type": "object",
+                      "description": "The arguments to call the method with. Left out if the action supplies none, even if the method requires some."
+                    },
+                    "title": {
+                      "type": "string",
+                      "description": "What the action does, in a few words."
+                    },
+                    "description": {
+                      "type": "string",
+                      "description": "What the action does, in more detail."
+                    },
+                    "category": {
+                      "type": "string",
+                      "description": "A heading that groups related actions."
+                    },
+                    "keys": {
+                      "type": [
+                        "null",
+                        "array"
+                      ],
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "The keys that perform the action now, such as r or ctrl+c."
+                    },
+                    "checked": {
+                      "type": "boolean",
+                      "description": "True if the action turns something on or off, and it is on now."
+                    },
+                    "disabled_reason": {
+                      "type": "string",
+                      "description": "Why the action cannot run now. Left out if it can run."
+                    }
+                  },
+                  "required": [
+                    "method",
+                    "title"
+                  ],
+                  "additionalProperties": false
+                },
+                "description": "What a person can do in the block now. An action can be listed more than once, with different arguments."
+              }
+            },
+            "required": [
+              "actions"
+            ],
+            "additionalProperties": false
+          },
+          "validation_notes": [
+            "Call it as `com.superlogical.viewer.shortcuts` with `session_id`, `block_id`, and this method's own arguments under `args`."
+          ]
+        },
+        {
+          "name": "show_view",
+          "description": "Show the file in the view with the given name. The call returns before the view has loaded. It fails with the error code conflict if the view cannot show the file, or if the viewer has not found the type of the file yet.",
+          "invoke": {
+            "method": "com.superlogical.viewer.show_view"
+          },
+          "args_schema": {
+            "type": "object",
+            "properties": {
+              "view": {
+                "type": "string",
+                "description": "The view to show: image, table, json, archive, folder, text, hex or info."
+              }
+            },
+            "required": [
+              "view"
+            ],
+            "additionalProperties": false
+          },
+          "output_schema": {
+            "type": "object",
+            "additionalProperties": false
+          },
+          "validation_notes": [
+            "Call it as `com.superlogical.viewer.show_view` with `session_id`, `block_id`, and this method's own arguments under `args`."
+          ]
+        },
+        {
+          "name": "toggle_header",
+          "description": "Use the first row of a table as the header, or as data. The call fails with the error code conflict if the view on the screen does not have this setting, or while a view is loading.",
+          "invoke": {
+            "method": "com.superlogical.viewer.toggle_header"
+          },
+          "args_schema": {
+            "type": "object",
+            "additionalProperties": false
+          },
+          "output_schema": {
+            "type": "object",
+            "additionalProperties": false
+          },
+          "validation_notes": [
+            "Call it as `com.superlogical.viewer.toggle_header` with `session_id`, `block_id`, and this method's own arguments under `args`."
+          ]
+        },
+        {
+          "name": "toggle_hex",
+          "description": "Show the bytes of the file in the hex view. If the hex view is on the screen already, go back to the view that was shown before it. The call returns before the view has loaded. It fails with the error code conflict if the hex view cannot show the file, or if the viewer has not found the type of the file yet.",
+          "invoke": {
+            "method": "com.superlogical.viewer.toggle_hex"
+          },
+          "args_schema": {
+            "type": "object",
+            "additionalProperties": false
+          },
+          "output_schema": {
+            "type": "object",
+            "additionalProperties": false
+          },
+          "validation_notes": [
+            "Call it as `com.superlogical.viewer.toggle_hex` with `session_id`, `block_id`, and this method's own arguments under `args`."
+          ]
+        },
+        {
+          "name": "toggle_inspector",
+          "description": "Show the details of the file next to the main pane, or hide them if they are shown. If the block is too narrow, the details appear once there is room. The call fails with the error code conflict if the viewer is empty.",
+          "invoke": {
+            "method": "com.superlogical.viewer.toggle_inspector"
+          },
+          "args_schema": {
+            "type": "object",
+            "additionalProperties": false
+          },
+          "output_schema": {
+            "type": "object",
+            "additionalProperties": false
+          },
+          "validation_notes": [
+            "Call it as `com.superlogical.viewer.toggle_inspector` with `session_id`, `block_id`, and this method's own arguments under `args`."
+          ]
+        },
+        {
+          "name": "toggle_line_numbers",
+          "description": "Show or hide the line numbers. The call fails with the error code conflict if the view on the screen does not have this setting, or while a view is loading.",
+          "invoke": {
+            "method": "com.superlogical.viewer.toggle_line_numbers"
+          },
+          "args_schema": {
+            "type": "object",
+            "additionalProperties": false
+          },
+          "output_schema": {
+            "type": "object",
+            "additionalProperties": false
+          },
+          "validation_notes": [
+            "Call it as `com.superlogical.viewer.toggle_line_numbers` with `session_id`, `block_id`, and this method's own arguments under `args`."
+          ]
+        },
+        {
+          "name": "toggle_navigator",
+          "description": "Show the list of files next to the main pane, or hide it if it is shown. If the block is too narrow, the list appears once there is room. The call fails with the error code conflict if there is no list, or if the list is already waiting for room.",
+          "invoke": {
+            "method": "com.superlogical.viewer.toggle_navigator"
+          },
+          "args_schema": {
+            "type": "object",
+            "additionalProperties": false
+          },
+          "output_schema": {
+            "type": "object",
+            "additionalProperties": false
+          },
+          "validation_notes": [
+            "Call it as `com.superlogical.viewer.toggle_navigator` with `session_id`, `block_id`, and this method's own arguments under `args`."
+          ]
+        },
+        {
+          "name": "toggle_wrap",
+          "description": "Turn line wrapping on or off. The call fails with the error code conflict if the view on the screen does not have this setting, or while a view is loading.",
+          "invoke": {
+            "method": "com.superlogical.viewer.toggle_wrap"
+          },
+          "args_schema": {
+            "type": "object",
+            "additionalProperties": false
+          },
+          "output_schema": {
+            "type": "object",
+            "additionalProperties": false
+          },
+          "validation_notes": [
+            "Call it as `com.superlogical.viewer.toggle_wrap` with `session_id`, `block_id`, and this method's own arguments under `args`."
           ]
         }
       ]

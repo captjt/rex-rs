@@ -60,7 +60,8 @@ pub struct Close {
 ///
 /// - A client may send only `key`, `paste`, `mouse`, `wheel`, and `focus` events. Every other event type is sent only by the server. A `paste` event's `payload` is `{"text": "..."}`, and a `focus` event's `payload` is `{"action": "in"}` or `{"action": "out"}`.
 /// - Whether a paste submits depends on the program. If the program has turned on bracketed paste, the text arrives wrapped in markers and its newlines stay part of the text. Otherwise each newline becomes a carriage return, which submits the line. To paste and submit in one step that works either way, call the terminal's `input` method through `block.method` with the args `{"parts": [{"paste": "echo hello"}, {"key": "enter"}]}`. A paste event followed by a key event takes two calls, and other input can land between them.
-/// - The event goes straight to the block, so Lua key bindings never see it. To give key bindings the first chance at a key, use `client.key` instead.
+/// - Lua functions bound to a key never see the event. To give them the first chance at a key, use `client.key` instead.
+/// - A `key` event performs the block's action bound to the key, just as it does with `client.key`.
 /// - On one connection, `block.event` calls run one at a time, in order with `client.key`, so the block receives events in the order you send them.
 /// - The call returns once the block has received the event, which may be before the block has finished acting on it.
 /// - The call fails with `bad_request` if `event` is missing or its `payload` has the wrong shape for its type. It also fails with `bad_request` if `event.type` is empty, names an event only the server sends, or names an event this server doesn't know.

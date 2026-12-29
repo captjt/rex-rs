@@ -106,6 +106,9 @@ const SHARED_NAMES: &[(&str, &str)] = &[
     ("At", "Cell"),
     ("Item", "DropItem"),
     ("Source", "AudioSource"),
+    ("Key", "ActionKey"),
+    ("Reverse", "FocusHistoryReverse"),
+    ("Guest", "PairingGuest"),
 ];
 
 /// Namespaces that core methods use. A block creator whose short name collides with one is an

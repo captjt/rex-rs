@@ -1,5 +1,5 @@
 {
-  "api_revision": 65,
+  "api_revision": 69,
   "ordered_methods": [
     "block.close",
     "block.event",
@@ -7,6 +7,7 @@
     "client.key",
     "client.undo_close",
     "focus_history.reverse",
+    "server.focus_history.reverse",
     "session.close_layer",
     "session.close_window",
     "session.detach_block",
@@ -974,11 +975,11 @@
         "properties": {
           "generation": {
             "type": "integer",
-            "description": "How many times the server has loaded its configuration file since it started, counting this load. The next client.keymap result reports the same number in config.generation, unless the server loads the file again first."
+            "description": "How many times the server has loaded its configuration file since it started. It stays the same if only the server's block types changed, so compare hash to find out if your keymap is current."
           },
           "hash": {
             "type": "string",
-            "description": "Identifies the keymap the configuration just produced, as client.keymap reports it in config.hash. If your last client.keymap result from this server has the same hash, your keymap is unchanged."
+            "description": "Identifies the server's part of every client's keymap. It matches config.hash in client.keymap. If your last client.keymap result from this server has the same hash, your keymap is current."
           }
         },
         "required": [

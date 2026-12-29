@@ -18,6 +18,13 @@ pub struct BlockApi {
     /// The block methods, by short name.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub methods: std::collections::BTreeMap<String, crate::api::types::BlockApiMethod>,
+    /// The default keys of the blocks. The block handles them itself. If several entries have the same key, pressing it performs the first one whose action applies at that moment. Left out when there are none, and by older servers.
+    #[serde(
+        default,
+        deserialize_with = "crate::wire::null_as_default",
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    pub keys: Vec<crate::api::types::Key>,
 }
 /// A shape used by `block_creator.list`, `session.describe_block`.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, Default)]
@@ -31,17 +38,38 @@ pub struct BlockApiMethod {
     /// A JSON Schema for the method's result.
     #[serde(default, skip_serializing_if = "serde_json::Value::is_null")]
     pub output_schema: serde_json::Value,
+    /// Describes the method to people, if it is an action that they can perform. Left out if the method is meant only for programs, and by older servers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub action: Option<crate::api::types::BlockApiMethodAction>,
     /// The actions that call this method, in the order the creator declares them.
     #[serde(
         default,
         deserialize_with = "crate::wire::null_as_default",
         skip_serializing_if = "Vec::is_empty"
     )]
-    pub actions: Vec<crate::api::types::BlockApiMethodAction>,
+    pub actions: Vec<crate::api::types::BlockApiMethodAction2>,
+}
+/// Describes the method to people, if it is an action that they can perform. Left out if the method is meant only for programs, and by older servers.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, Default)]
+pub struct BlockApiMethodAction {
+    /// The name to show people, such as Go to Folder.
+    pub title: String,
+    /// A sentence about what the action does.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    /// A group of related actions, such as Pane.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub category: Option<String>,
+    /// More words to search for the action by, separated by spaces.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub keywords: Option<String>,
+    /// True if holding the key down should run the action again, as holding an arrow key does.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub repeats: Option<bool>,
 }
 /// Appears at `block_creator.list#output/creators[]/api/methods{}/actions[]`.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, Default)]
-pub struct BlockApiMethodAction {
+pub struct BlockApiMethodAction2 {
     /// The action's short name, such as reset. Its full name, used in key bindings, is the creator's name, a dot, and this name.
     pub name: String,
     /// The name to show a person, such as Reset Terminal.
@@ -61,6 +89,19 @@ pub struct BlockApiMethodAction {
     /// True if holding the key down should run the action again, as holding an arrow key does.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub repeats: Option<bool>,
+}
+/// Appears at `block_creator.list#output/creators[]/api/keys[]`.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, Default)]
+pub struct Key {
+    /// The key to press. This is the character that the key types, such as r, G or ?, or a name, such as enter, space or pgdown. Modifiers come first, as in ctrl+c or ctrl+alt+x. They are ctrl, alt, shift and super. The case of a letter matters. If you can't read a key, skip the entry and keep the others.
+    pub key: String,
+    /// The name of the action that the key performs, which is the short name of the method it calls. If you don't know the method, skip the entry and keep the others.
+    pub action: String,
+    /// The arguments the method is called with when the key is pressed. Left out when the key supplies none. If the method requires some, the block can ask the person for them.
+    #[serde(default, skip_serializing_if = "serde_json::Value::is_null")]
+    pub args: serde_json::Value,
+    /// What the key does, such as Show as Hex.
+    pub title: String,
 }
 /// A shape used by `block_creator.list`, `event:block_availability_changed`, `server.status`, `session.attach`, `session.bootstrap`, `session.describe_block`, `session.list_blocks`, `session.view`.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, Default)]
@@ -198,6 +239,25 @@ pub struct Action {
     /// Where the action is defined, as file:line, such as init.lua:12. Left out when there's no location, as for every action a client declares.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source: Option<String>,
+    /// The keys that perform the action in a block. These are the default keys of the block, with the changes that the user's configuration makes. If there is room to show only one, use the first. Only the actions of block types have it, and only in the reply to client.keymap. It has no key sequences and no keys in modes, which are only in bindings. Left out if there are none, and by older servers.
+    #[serde(
+        default,
+        deserialize_with = "crate::wire::null_as_default",
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    pub keys: Vec<crate::api::types::ActionKey>,
+}
+/// A shape used by `client.inspect`, `client.keymap`.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, Default)]
+pub struct ActionKey {
+    /// The key to press, such as r, G, ? or ctrl+f. The case of a letter matters. The format is the same as for a binding with a block_type.
+    pub key: String,
+    /// The arguments that this key performs the action with, as a JSON object. Left out if it passes none.
+    #[serde(default, skip_serializing_if = "serde_json::Value::is_null")]
+    pub args: serde_json::Value,
+    /// What this key does, such as Show as Hex. If it is left out, the title of the action says it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
 }
 /// A shape used by `client.keymap`, `client.set_script`, `hosts.list`, `server.config_reload`.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, Default)]
@@ -235,6 +295,24 @@ pub struct DataTicket {
     /// How long the ticket stays valid after the server issues it, in milliseconds.
     pub expires_in_ms: u64,
 }
+/// A shape used by `focus_history.reverse`, `server.focus_history.reverse`.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, Default)]
+pub struct FocusHistoryReverse {
+    /// Whether the call moved focus. False means no place the request allows was left to go back to, and the other fields are left out.
+    pub reversed: bool,
+    /// Pass this as cursor in the next call to keep stepping back.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cursor: Option<u64>,
+    /// The session that holds the block focus moved to. It may not be the session the client is showing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session_id: Option<String>,
+    /// The window that holds the block focus moved to. It is that session's active window.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub window_id: Option<String>,
+    /// The block focus moved to.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub block_id: Option<String>,
+}
 /// A shape used by `hosts.list`, `hosts.put`.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, Default)]
 pub struct Host {
@@ -265,7 +343,7 @@ pub struct Host {
 /// A shape used by `server.pairing.close`, `server.pairing.confirm`, `server.pairing.open`, `server.pairing.reject`, `server.pairing.remove`, `server.status`, `session.bootstrap`.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, Default)]
 pub struct Pairing {
-    /// 'off' (no device is paired and no pairing window is open), 'starting' (coming online), or 'on' (paired devices can connect). Treat a value you don't know as 'starting'.
+    /// 'off' (no device is paired, no guest is admitted, and no pairing window is open), 'starting' (coming online), or 'on' (paired devices can connect). Treat a value you don't know as 'starting'.
     pub state: String,
     /// Why pairing couldn't come online, such as no network. Left out when there is no problem.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -283,6 +361,13 @@ pub struct Pairing {
         skip_serializing_if = "Vec::is_empty"
     )]
     pub devices: Vec<crate::api::types::PairedDevice>,
+    /// The devices that server.pairing.admit let in without pairing, oldest first. Left out when there are none.
+    #[serde(
+        default,
+        deserialize_with = "crate::wire::null_as_default",
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    pub guests: Vec<crate::api::types::PairingGuest>,
 }
 /// The device that has asked to pair and is waiting for an answer. Left out when no device is waiting. Answer it with server.pairing.confirm or server.pairing.reject.
 ///
@@ -311,6 +396,19 @@ pub struct PairedDevice {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub paired_at: Option<String>,
     /// True while the device has a connection to the server open. Left out when it has none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub connected: Option<bool>,
+}
+/// A shape used by `server.pairing.close`, `server.pairing.confirm`, `server.pairing.open`, `server.pairing.reject`, `server.pairing.remove`, `server.status`, `session.bootstrap`.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, Default)]
+pub struct PairingGuest {
+    /// Identifies the device, such as nodekey:7a10….
+    pub id: String,
+    /// The client the guest stands for. It is a client of the server that admitted the guest, not of this one.
+    pub client_id: String,
+    /// When the guest was admitted, as an RFC 3339 timestamp.
+    pub admitted_at: String,
+    /// True while the guest has a connection to the server open. Left out when it has none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub connected: Option<bool>,
 }
@@ -435,7 +533,7 @@ pub struct Https {
 pub struct ServerConfig {
     /// How many times the server has loaded its configuration file since it started, counting from 1. It goes up on every load, even one that fails.
     pub generation: u64,
-    /// Identifies the keymap the configuration produced in this load, as a SHA-256 in lowercase hexadecimal. A load that produces the same keymap has the same hash. Empty if there's no file.
+    /// Identifies the server's part of every client's keymap, as a SHA-256 in lowercase hexadecimal. It covers the configuration file, and the actions and default keys of the server's block types. It matches config.hash in client.keymap.
     pub hash: String,
 }
 /// A shape used by `server.status`, `session.bootstrap`.

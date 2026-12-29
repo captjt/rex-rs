@@ -8,7 +8,7 @@ Clients, such as Rex.app and the `rex` CLI, connect to the server to show and co
 
 This page documents the API that every client uses, so that you can write your own client, script,
 or tool. The server you fetched it from builds it from its own API, so it always matches that
-server's version. It describes API revision 65.
+server's version. It describes API revision 69.
 
 ## How Rex Is Organized
 
@@ -95,7 +95,7 @@ each one in full.
 - `client.set_script`: Load Lua scripts for this client, replacing any it loaded before.
 - `client.undo_close`: Reopen what this client closed most recently, a pane, a window, or a session, if it can still be undone.
 - `data.connect`: Get a one-time ticket for opening a data connection to a block. A data connection streams a block's content as it changes, such as a terminal's output.
-- `focus_history.reverse`: Step back through the focus changes the calling principal made.
+- `focus_history.reverse`: The former name of server.focus_history.reverse, which new code should call instead. Both do the same thing.
 - `help.all`: Describe every method the server provides, including block methods.
 - `hosts.list`: List the server's hosts: the other Rex servers you connect to by label.
 - `hosts.put`: Add a host to the server's host list, or replace the host with the same ID.
@@ -103,6 +103,8 @@ each one in full.
 - `server.apple.grant_file_access`: Let the server, and every program it runs, read files a Mac app was given.
 - `server.apple.privacy_status`: Report the macOS privacy permissions the server and its programs have.
 - `server.config_reload`: Reload the configuration file and tell every client to fetch its keymap again.
+- `server.focus_history.reverse`: Step back through the focus changes the calling principal made.
+- `server.pairing.admit`: Let a device open a client's data streams straight on the server that runs a block, without pairing it.
 - `server.pairing.close`: Stop new devices from asking to pair. Paired devices stay paired.
 - `server.pairing.confirm`: Pair the device that asked to pair, once it shows the same code.
 - `server.pairing.open`: Let one new device ask to pair with the server, and get the pairing link to show it.
@@ -234,8 +236,38 @@ Blocks made by `com.superlogical.tunnel` provide these methods:
 
 Blocks made by `com.superlogical.viewer` provide these methods:
 
+- `com.superlogical.viewer.clear_filter`: Remove the filter, and show the whole list again. The call fails with the error code conflict if the list has no filter.
+- `com.superlogical.viewer.close`: Close the viewer, and with it the block.
 - `com.superlogical.viewer.drop`: Tells the block that items were dropped on the cell at. Leave at out for a drop with no position, such as a paste. The output is empty when the block needs nothing more. An error with the code refused means the block declined the items, and its message says why. Call it only on a block whose flavor lists drop.
+- `com.superlogical.viewer.filter`: Show only the names in the list that contain the given text. If the list was hidden, this also shows it. The file on the screen does not change, even if its name does not match. The filter stays until clear_filter is called or the viewer gets another list. The call fails with the error code conflict if there is no list.
+- `com.superlogical.viewer.go_parent`: Go back from a file to the archive or folder that it is in. The call fails with the error code conflict if the viewer has not gone into an archive or folder.
+- `com.superlogical.viewer.half_page_down`: Scroll down half a page. The call fails with the error code conflict if there is nothing to scroll, or while a view is loading.
+- `com.superlogical.viewer.half_page_up`: Scroll up half a page. The call fails with the error code conflict if there is nothing to scroll, or while a view is loading.
+- `com.superlogical.viewer.next_view`: Show the file in the next view that can show it. After the last view comes the first one. The call returns before the view has loaded. It fails with the error code conflict if no other view can show the file, or if the viewer has not found the type of the file yet.
 - `com.superlogical.viewer.open`: Shows items in the block, starting with the one at index. The output is empty if the block accepts them. It sets declined if another block should be tried instead. An error with the code refused means the block can't show them, and its message says why. Call it only on a block whose flavor lists open.
+- `com.superlogical.viewer.open_entry`: Go into the archive or folder on the screen, and show one of the files in it. That is the file that was shown last, or the first one. The call returns before the file has loaded. It fails with the error code conflict if there is nothing to go into, and with the error code refused if the archive or folder is itself inside another one.
+- `com.superlogical.viewer.page_down`: Scroll down one page. The call fails with the error code conflict if there is nothing to scroll, or while a view is loading.
+- `com.superlogical.viewer.page_up`: Scroll up one page. The call fails with the error code conflict if there is nothing to scroll, or while a view is loading.
+- `com.superlogical.viewer.previous_view`: Show the file in the previous view that can show it. Before the first view comes the last one. The call returns before the view has loaded. It fails with the error code conflict if no other view can show the file, or if the viewer has not found the type of the file yet.
+- `com.superlogical.viewer.reload`: Read the file again. This also finds its type again, in case the file has changed. The view keeps its position. The call returns before the file has loaded. It fails with the error code conflict if there is no file to read.
+- `com.superlogical.viewer.scroll_down`: Scroll down one row. The call fails with the error code conflict if there is nothing to scroll, or while a view is loading.
+- `com.superlogical.viewer.scroll_left`: Scroll half the width of the pane to the left. The call fails with the error code conflict if there is nothing to scroll, or while a view is loading.
+- `com.superlogical.viewer.scroll_right`: Scroll half the width of the pane to the right. The call fails with the error code conflict if there is nothing to scroll, or while a view is loading.
+- `com.superlogical.viewer.scroll_to_bottom`: Go to the end of the file. The call fails with the error code conflict if there is nothing to scroll, or while a view is loading.
+- `com.superlogical.viewer.scroll_to_top`: Go to the start of the file. The call fails with the error code conflict if there is nothing to scroll, or while a view is loading.
+- `com.superlogical.viewer.scroll_up`: Scroll up one row. The call fails with the error code conflict if there is nothing to scroll, or while a view is loading.
+- `com.superlogical.viewer.select_first`: Show the first file in the list. The list holds the items that the viewer was given, or the contents of an archive or folder. The call returns before the file has loaded. It fails with the error code conflict if there is no list, or no file to move to.
+- `com.superlogical.viewer.select_last`: Show the last file in the list. The list holds the items that the viewer was given, or the contents of an archive or folder. The call returns before the file has loaded. It fails with the error code conflict if there is no list, or no file to move to.
+- `com.superlogical.viewer.select_next`: Show the next file in the list. The list holds the items that the viewer was given, or the contents of an archive or folder. The call returns before the file has loaded. It fails with the error code conflict if there is no list, or no file to move to.
+- `com.superlogical.viewer.select_previous`: Show the previous file in the list. The list holds the items that the viewer was given, or the contents of an archive or folder. The call returns before the file has loaded. It fails with the error code conflict if there is no list, or no file to move to.
+- `com.superlogical.viewer.shortcuts`: List what a person can do in the block now, and the keys for it.
+- `com.superlogical.viewer.show_view`: Show the file in the view with the given name. The call returns before the view has loaded. It fails with the error code conflict if the view cannot show the file, or if the viewer has not found the type of the file yet.
+- `com.superlogical.viewer.toggle_header`: Use the first row of a table as the header, or as data. The call fails with the error code conflict if the view on the screen does not have this setting, or while a view is loading.
+- `com.superlogical.viewer.toggle_hex`: Show the bytes of the file in the hex view. If the hex view is on the screen already, go back to the view that was shown before it. The call returns before the view has loaded. It fails with the error code conflict if the hex view cannot show the file, or if the viewer has not found the type of the file yet.
+- `com.superlogical.viewer.toggle_inspector`: Show the details of the file next to the main pane, or hide them if they are shown. If the block is too narrow, the details appear once there is room. The call fails with the error code conflict if the viewer is empty.
+- `com.superlogical.viewer.toggle_line_numbers`: Show or hide the line numbers. The call fails with the error code conflict if the view on the screen does not have this setting, or while a view is loading.
+- `com.superlogical.viewer.toggle_navigator`: Show the list of files next to the main pane, or hide it if it is shown. If the block is too narrow, the list appears once there is room. The call fails with the error code conflict if there is no list, or if the list is already waiting for room.
+- `com.superlogical.viewer.toggle_wrap`: Turn line wrapping on or off. The call fails with the error code conflict if the view on the screen does not have this setting, or while a view is loading.
 
 ## The Control Connection
 
@@ -260,7 +292,7 @@ Within 5 seconds of opening the WebSocket, send a hello:
 ```json
 {
   "type": "hello",
-  "api_revision": 65,
+  "api_revision": 69,
   "client": {"kind": "cli", "name": "my-tool", "version": "0.1.0"}
 }
 ```
@@ -322,14 +354,14 @@ section "When the Server Closes the Connection" lists the reasons.
 ### API Revisions
 
 Each change to what clients and servers send each other, such as a new field, method, or event,
-gets a new API revision, one higher than the last. This page describes API revision 65.
-This server speaks API revisions 0 through 65. When a client
+gets a new API revision, one higher than the last. This page describes API revision 69.
+This server speaks API revisions 0 through 69. When a client
 uses an older revision, the server translates every message to and from that revision's shapes, so
 an older client keeps working with a newer server.
 
 Send the API revision your client was written for in `api_revision`. A client that leaves it out
 uses revision 0. To receive messages
-in the shapes this page shows, send 65.
+in the shapes this page shows, send 69.
 
 Send the oldest revision your client can use in `api_min_revision`. Leaving it out means 0, which
 tells the server that your client can use every revision from 0 through `api_revision`. The server
@@ -400,7 +432,7 @@ than their requests. Wait for a response before you send a request that depends 
 
 Some methods are different. The server runs them one at a time, in the order they arrive on the
 connection, so that keys and the changes bound to them happen in the order they were typed. Each
-one waits for the one before it to finish. These methods run in order: `block.close`, `block.event`, `client.action`, `client.key`, `client.undo_close`, `focus_history.reverse`, `session.close_layer`, `session.close_window`, `session.detach_block`, `session.disown_block`, `session.float_block`, `session.focus_block`, `session.focus_direction`, `session.focus_next_pane`, `session.focus_next_window`, `session.focus_previous_pane`, `session.focus_previous_window`, `session.focus_window`, `session.move_block`, `session.move_window`, `session.new_layer`, `session.new_split`, `session.new_window`, `session.own_block`, `session.set_layer_state`, `session.swap_blocks`, `session.transfer_window`, `session.zoom_block`.
+one waits for the one before it to finish. These methods run in order: `block.close`, `block.event`, `client.action`, `client.key`, `client.undo_close`, `focus_history.reverse`, `server.focus_history.reverse`, `session.close_layer`, `session.close_window`, `session.detach_block`, `session.disown_block`, `session.float_block`, `session.focus_block`, `session.focus_direction`, `session.focus_next_pane`, `session.focus_next_window`, `session.focus_previous_pane`, `session.focus_previous_window`, `session.focus_window`, `session.move_block`, `session.move_window`, `session.new_layer`, `session.new_split`, `session.new_window`, `session.own_block`, `session.set_layer_state`, `session.swap_blocks`, `session.transfer_window`, `session.zoom_block`.
 
 Every other method can run at any time, alongside the ordered ones. That includes every block
 method, such as `com.superlogical.terminal.write`. To type text in two calls, wait for the first
@@ -1069,8 +1101,8 @@ Sent to every client after server.config_reload reads the configuration file aga
 
 Fields:
 
-- `generation` (integer, required): How many times the server has loaded its configuration file since it started, counting this load. The next client.keymap result reports the same number in config.generation, unless the server loads the file again first.
-- `hash` (string, required): Identifies the keymap the configuration just produced, as client.keymap reports it in config.hash. If your last client.keymap result from this server has the same hash, your keymap is unchanged.
+- `generation` (integer, required): How many times the server has loaded its configuration file since it started. It stays the same if only the server's block types changed, so compare hash to find out if your keymap is current.
+- `hash` (string, required): Identifies the server's part of every client's keymap. It matches config.hash in client.keymap. If your last client.keymap result from this server has the same hash, your keymap is current.
 
 ### `network_plugins_changed`
 
@@ -1408,7 +1440,8 @@ Notes:
 
 - A client may send only `key`, `paste`, `mouse`, `wheel`, and `focus` events. Every other event type is sent only by the server. A `paste` event's `payload` is `{"text": "..."}`, and a `focus` event's `payload` is `{"action": "in"}` or `{"action": "out"}`.
 - Whether a paste submits depends on the program. If the program has turned on bracketed paste, the text arrives wrapped in markers and its newlines stay part of the text. Otherwise each newline becomes a carriage return, which submits the line. To paste and submit in one step that works either way, call the terminal's `input` method through `block.method` with the args `{"parts": [{"paste": "echo hello"}, {"key": "enter"}]}`. A paste event followed by a key event takes two calls, and other input can land between them.
-- The event goes straight to the block, so Lua key bindings never see it. To give key bindings the first chance at a key, use `client.key` instead.
+- Lua functions bound to a key never see the event. To give them the first chance at a key, use `client.key` instead.
+- A `key` event performs the block's action bound to the key, just as it does with `client.key`.
 - On one connection, `block.event` calls run one at a time, in order with `client.key`, so the block receives events in the order you send them.
 - The call returns once the block has received the event, which may be before the block has finished acting on it.
 - The call fails with `bad_request` if `event` is missing or its `payload` has the wrong shape for its type. It also fails with `bad_request` if `event.type` is empty, names an event only the server sends, or names an event this server doesn't know.
@@ -1469,6 +1502,12 @@ Result:
       - `description` (string): What the method does.
       - `input_schema` (any): A JSON Schema for the method's arguments.
       - `output_schema` (any): A JSON Schema for the method's result.
+      - `action` (object or null): Describes the method to people, if it is an action that they can perform. Left out if the method is meant only for programs, and by older servers.
+        - `title` (string, required): The name to show people, such as Go to Folder.
+        - `description` (string): A sentence about what the action does.
+        - `category` (string): A group of related actions, such as Pane.
+        - `keywords` (string): More words to search for the action by, separated by spaces.
+        - `repeats` (boolean): True if holding the key down should run the action again, as holding an arrow key does.
       - `actions` (array of objects or null): The actions that call this method, in the order the creator declares them.
         - `name` (string, required): The action's short name, such as reset. Its full name, used in key bindings, is the creator's name, a dot, and this name.
         - `title` (string, required): The name to show a person, such as Reset Terminal.
@@ -1477,6 +1516,11 @@ Result:
         - `keywords` (string): More words to search for the action by, separated by spaces.
         - `args` (any): The fixed arguments the method is called with when the action runs. Left out when there are none.
         - `repeats` (boolean): True if holding the key down should run the action again, as holding an arrow key does.
+    - `keys` (array of objects or null): The default keys of the blocks. The block handles them itself. If several entries have the same key, pressing it performs the first one whose action applies at that moment. Left out when there are none, and by older servers.
+      - `key` (string, required): The key to press. This is the character that the key types, such as r, G or ?, or a name, such as enter, space or pgdown. Modifiers come first, as in ctrl+c or ctrl+alt+x. They are ctrl, alt, shift and super. The case of a letter matters. If you can't read a key, skip the entry and keep the others.
+      - `action` (string, required): The name of the action that the key performs, which is the short name of the method it calls. If you don't know the method, skip the entry and keep the others.
+      - `args` (any): The arguments the method is called with when the key is pressed. Left out when the key supplies none. If the method requires some, the block can ask the person for them.
+      - `title` (string, required): What the key does, such as Show as Hex.
   - `features` (array of strings or null): Optional features the creator supports. Ignore names you don't know. No names are defined yet.
   - `plugin` (string): The block plugin that offers this creator, as rex.plugin names it in the configuration file. Left out for a creator built into Rex.
   - `availability` (object or null): Why this creator can't make blocks right now, in the same words as a block's availability, such as plugin_crashed with the time of the next retry. Creating a block from it fails with block_unavailable until then. Left out when it can make blocks.
@@ -1664,6 +1708,10 @@ Result:
   - `args` (any): A JSON Schema of the arguments the action takes. Left out when the action doesn't describe any.
   - `repeats` (boolean): True if holding the key down should run the action again, as holding an arrow key does.
   - `source` (string): Where the action is defined, as file:line, such as init.lua:12. Left out when there's no location, as for every action a client declares.
+  - `keys` (array of objects or null): The keys that perform the action in a block. These are the default keys of the block, with the changes that the user's configuration makes. If there is room to show only one, use the first. Only the actions of block types have it, and only in the reply to client.keymap. It has no key sequences and no keys in modes, which are only in bindings. Left out if there are none, and by older servers.
+    - `key` (string, required): The key to press, such as r, G, ? or ctrl+f. The case of a letter matters. The format is the same as for a binding with a block_type.
+    - `args` (any): The arguments that this key performs the action with, as a JSON object. Left out if it passes none.
+    - `title` (string): What this key does, such as Show as Hex. If it is left out, the title of the action says it.
 
 Notes:
 
@@ -1736,11 +1784,13 @@ Notes:
 - The connection must be attached to `session_id`, with `session.attach`, `session.bootstrap`, or `session.attach_all`, or the call fails with `conflict`. If `session_id` names no session, the call fails with `session_not_found`.
 - Without `block_id`, the key goes to the session's focused block. The server reads it once, before any Lua function runs, so a function that moves focus doesn't change where the key goes. Either way, Lua functions see the block the key goes to as `ctx.block_id`.
 - On each connection, `client.key`, `client.action`, `block.event`, and the methods that change focus or the layout run one at a time, in the order they arrive. That keeps keys in the order you send them.
-- The key goes first to the Lua functions bound to it in this client's scripts, then to those in the configuration file. If none of them takes the key, it goes to the block.
-- Only a key bound to a Lua function reaches Lua, and only when it's pressed or repeating. Every other key goes straight to the block. `client.keymap` reports the bound keys as bindings for `client.key.forward`.
+- If a person bound this exact key to an action of this type of block, such as `com.superlogical.fs.rename`, the key goes to the block at once and no Lua function sees it. Any other key goes first to the Lua functions bound to it in this client's scripts, then to those in the configuration file. If none of them takes the key, it goes to the block.
+- A key that goes to the block performs the block's action bound to it. The server looks for bindings in this connection's last `client.keymap` request, this client's scripts, the configuration file, and the block's default keys. A block with a text field open can use the key as text instead.
+- If the key calls a method of the block, the call waits for the method to return. If the method fails, the call fails with the same error.
+- Only a key bound to a Lua function reaches Lua, and only when it's pressed or repeating. Every other key skips Lua. `client.keymap` reports the bound keys as bindings for `client.key.forward`.
 - If no Lua function takes the key and the session has no focused block, the key goes nowhere. The call still succeeds, with `handled` set to false.
 - To send a key sequence, wait until it's complete. Then send its last key as `key` and the keys before it in `prefix`, such as `["ctrl+b"]`. The server doesn't remember keys between requests.
-- A key with a `prefix` reaches only the functions bound to that exact sequence. A key without one reaches only the functions bound to that key alone.
+- A key with a `prefix` reaches only the functions bound to that exact sequence, and they always come before the block's own bindings. A key without one reaches only the functions bound to that key alone.
 - If no function takes a key sequence, only `key` goes on to the block. The keys in `prefix` never do.
 - A Lua function bound to a key may run for 5 seconds. If it raises an error or runs longer, the call fails and the key doesn't reach the block.
 - If an element of `prefix` isn't a key the server can read, the call fails with `bad_request`, and the message names the element.
@@ -1785,15 +1835,20 @@ Arguments:
   - `args` (any): A JSON Schema of the arguments the action takes. Left out when the action doesn't describe any.
   - `repeats` (boolean): True if holding the key down should run the action again, as holding an arrow key does.
   - `source` (string): Where the action is defined, as file:line, such as init.lua:12. Left out when there's no location, as for every action a client declares.
+  - `keys` (array of objects or null): The keys that perform the action in a block. These are the default keys of the block, with the changes that the user's configuration makes. If there is room to show only one, use the first. Only the actions of block types have it, and only in the reply to client.keymap. It has no key sequences and no keys in modes, which are only in bindings. Left out if there are none, and by older servers.
+    - `key` (string, required): The key to press, such as r, G, ? or ctrl+f. The case of a letter matters. The format is the same as for a binding with a block_type.
+    - `args` (any): The arguments that this key performs the action with, as a JSON object. Left out if it passes none.
+    - `title` (string): What this key does, such as Show as Hex. If it is left out, the title of the action says it.
 - `server_actions` (string): Which of the server's actions the reply lists: all (the default), configured (only the configuration file's), or none. An unknown value means all.
 - `defaults` (array of objects or null): The client's built-in layers, lowest first. They sit beneath the configuration file. Problems found only in them aren't reported, because the user can't edit them.
   - `name` (string, required): The layer's name, such as default or settings, which its bindings report as their source. Unique in the request, with no colon.
   - `bindings` (array of objects or null): What the layer binds, in the order it bound them. A later binding sits above an earlier one on the same key.
-    - `keys` (array of strings or null, required): The keys that trigger the binding, such as cmd+k, or cmd+[KeyK] for a key by its position. A key sequence has one element per key, in the order pressed.
+    - `keys` (array of strings or null, required): The keys that trigger the binding, such as cmd+k, or cmd+[KeyK] for a key by its position. A key sequence has one element per key, in the order pressed. If block_type is set, this is one key in a different format. It is the character that the key types, such as G, ? or super+k, so G and g are different keys. It can also be a position, such as super+[KeyK].
     - `action` (string, required): The name of the action to run.
     - `args` (any): The arguments to run the action with, as a JSON object, exactly as the user wrote them. Left out if there are none.
     - `source` (string): Where the binding came from: a layer name, such as default, or a file:line, such as init.lua:12. Ignored in a request.
     - `mode` (string): The mode the binding belongs to, such as resize. The binding applies only while that mode is active. Left out for a binding outside every mode.
+    - `block_type` (string): The block type that the binding belongs to, such as com.superlogical.fs. The server matches the key and performs the action, so a client must not. If a block of this type has focus, send the key to the block as if it had no binding, and ignore the bindings that follow. Otherwise, go on to the next binding. Left out for all other bindings, and by older servers. Ignored in a request.
   - `removals` (array of objects or null): What the layer takes off the layers beneath it. Removals never touch the layer's own bindings.
     - `keys` (array of strings or null, required): The keys to clear, spelled like a binding's keys. Only the same spelling matches. Empty, with mode set, to remove that whole mode.
     - `action` (string): The one action to take off the keys, such as pane.split. Leave it out to clear the keys whatever is bound to them.
@@ -1820,7 +1875,7 @@ Result:
   - `exists` (boolean, required): True if the file existed when the server last read it.
   - `generation` (integer, required): How many times the server has loaded its configuration file since it started, counting from 1. It goes up even when the file didn't change, so compare hash and instance_id, not this, to tell whether a keymap you kept is current.
   - `instance_id` (string, required): The ID of the server process, as server.status reports it. A new value means the server restarted, so send your client.set_script scripts again.
-  - `hash` (string, required): Identifies the keymap the configuration produced in this load, as a SHA-256 in lowercase hexadecimal. A load that produces the same keymap has the same hash. Empty if there's no file.
+  - `hash` (string, required): Identifies the server's part of your keymap, as a SHA-256 in lowercase hexadecimal. It covers the configuration file, and the actions and default keys of the server's block types. If hash and instance_id are the same as before, a keymap you kept is current.
 
 Notes:
 
@@ -1846,13 +1901,15 @@ Notes:
 - The server warns about a `client.mode.enter` binding whose `name` argument isn't a mode in the keymap, and about a declared mode with nothing bound in it.
 - An empty request returns the bindings of the configuration file and this client's scripts, without checking for unknown actions or wrong arguments.
 - When `actions` isn't empty, the server adds its own actions before checking: those the configuration file defines with `rex.action`, every block method, and every block action. A binding to one of these is never reported as unknown.
-- A binding with wrong arguments is kept, with a warning. A binding to a block method must pass arguments that match the method's input schema, and passing none counts as `{}`. A binding to a block action, or to a method with no input schema, must pass no arguments.
+- A binding with wrong arguments is kept, with a warning. A binding to a block method must pass arguments that match the method's input schema, and passing none counts as `{}`. A binding to a block action, or to a method with no input schema, must pass no arguments. There is one exception: if a block action has the same name as its method, a binding with a `block_type` can pass arguments that match the method's input schema.
 - A binding to an action from the configuration file must match the `args` schema the action declares, if it declares one. The client's own actions aren't checked, because the client checks their arguments itself.
 - `actions` in the result lists the configuration file's actions in the order it defines them, then each creator's methods and block actions, sorted by creator and then by method name. It doesn't repeat the actions you sent.
 - A block method in `actions` has no `title`, and its `args` is its input schema. Bind it, but don't show it in a menu. A block action has a `title` and no `args`.
 - `server_actions` changes only what `actions` lists in the result, not which actions bindings are checked against.
 - To show a diagnostic next to the binding it's about, match its `action`, `key`, and `mode` to the binding's.
 - A client can keep using a stored result while its request is unchanged and `config.instance_id` and `config.hash` both match. Call this method again after every `client.set_script` call, and after every `keymap_changed` event whose `hash` differs from the stored one.
+- `config.hash` covers the actions and default keys of the server's block types as well as the configuration file. If a plugin changes them, for example by adding a block type, you receive a `keymap_changed` event.
+- If a `keymap_changed` event arrives while you wait for a result, compare its `hash` with the result's `config.hash`. If they differ, the result may be out of date, so call this method again.
 
 Example arguments:
 
@@ -2252,7 +2309,7 @@ Example result:
 
 ### `focus_history.reverse`
 
-Step back through the focus changes the calling principal made.
+The former name of server.focus_history.reverse, which new code should call instead. Both do the same thing.
 
 This method runs in order with the other ordered methods on its connection. See "Order of
 Requests" above.
@@ -2559,7 +2616,7 @@ Notes:
 - A mistake that stops the file from loading, such as a Lua syntax error, doesn't fail the call. The server keeps the bindings, actions, and hosts from the last load that worked, and `diagnostics` reports the mistake.
 - If the file no longer exists, the reload removes the bindings, actions, and hosts it used to declare. That isn't an error.
 - `diagnostics` lists only problems in the file itself. A problem that depends on a client, such as a binding to an action that client doesn't have, is reported by `client.keymap` instead.
-- After the load, every connected client receives a `keymap_changed` event with the new `generation` and `hash`. A client can keep its keymap if its last `client.keymap` result has the same `hash` and came from the same server process, that is, the same `instance_id`.
+- After the load, every connected client receives a `keymap_changed` event with the new `generation` and `hash`. If the load starts, restarts, or stops any plugins, the event can take a few seconds. A client can keep its keymap if its last `client.keymap` result has the same `hash` and came from the same server process, that is, the same `instance_id`.
 - If the reload changes the host list, such as by adding or removing a `rex.host` declaration, every connected client also receives a `hosts_changed` event.
 - The server accepts this method only over its local Unix socket, or its named pipe on Windows. Over any other connection, such as TCP or Tailscale, the call fails with status 403.
 
@@ -2574,6 +2631,75 @@ Example result:
 }
 ```
 
+### `server.focus_history.reverse`
+
+Step back through the focus changes the calling principal made.
+
+This method runs in order with the other ordered methods on its connection. See "Order of
+Requests" above.
+
+Arguments:
+
+- `session_id` (string): Only go back to a block in this session. The client must be attached to it.
+- `not_session_id` (string): Only go back to a block in another session than this one.
+- `window_id` (string): Only go back to a block in this window.
+- `not_window_id` (string): Only go back to a block in another window than this one.
+- `cursor` (integer): The cursor from an earlier result, to keep stepping back from where that call stopped. Leave it out to start from where focus is now.
+
+Result:
+
+- `reversed` (boolean, required): Whether the call moved focus. False means no place the request allows was left to go back to, and the other fields are left out.
+- `cursor` (integer): Pass this as cursor in the next call to keep stepping back.
+- `session_id` (string): The session that holds the block focus moved to. It may not be the session the client is showing.
+- `window_id` (string): The window that holds the block focus moved to. It is that session's active window.
+- `block_id` (string): The block focus moved to.
+
+### `server.pairing.admit`
+
+Let a device open a client's data streams straight on the server that runs a block, without pairing it.
+
+Arguments:
+
+- `device_id` (string, required): The public key the device will connect with, such as nodekey:2de6…. Make a new key for each server.
+- `session_id` (string): With block_id, a block that runs on another server. The call is passed on to that server. Leave both out to admit the device on this server, for the client in the request's forwarded_for.
+- `block_id` (string): The block whose server should admit the device. Set it with session_id.
+
+Result:
+
+- `address` (string, required): The pairing address of the server that admitted the device. Dial it with the key in device_id. Keep it secret and don't log it.
+
+Notes:
+
+- `device_id` is the public half of a key that the device makes for this purpose. Make a new key for each server you ask through.
+- `session_id` and `block_id` name a block that runs on another server. The call is passed on to that server, which lets the device in and answers with its pairing `address`. The connection must be able to use the session, as for any session method.
+- Keep `address` secret, and don't log it or save it. It holds keys that the other server keeps from strangers, as a pairing link does, though it has no token and can't be used to ask to pair.
+- Dial `address` with the key, as for a server the device is paired with. The guest can open `/api/data` there and nothing else. It can present the tickets that `data.connect` gives the calling client for blocks on that server. A ticket for another client is refused.
+- The other server drops a guest that has had no data stream connected for five minutes. Call again to come back. Calling again is always safe.
+- After a reconnect that gave the client a new `client_id`, call again with the same key. The streams the guest opened under the old ID end at once.
+- If the block runs on the server that was called, the call fails with `not_supported`. Open the block's data streams on the connection you have.
+- Leave out `session_id` and `block_id` only when passing the call on for a client. The server that is called then admits the device itself, for the client in the frame's `forwarded_for`. Without a `forwarded_for` that call fails with `bad_request`. Set both members or neither.
+- If the other server's pairing isn't running, the call starts it. That can take up to 30 seconds. If it can't come online, the call fails with `timeout` after 30 seconds, or sooner with `conflict`.
+- If the key is already paired with the other server, or another caller admitted it, the call fails with `conflict`. Make a new key.
+- If `device_id` is missing or isn't a device ID, the call fails with `bad_request`.
+- If the other server can't pair devices, the call fails with `not_supported`. If its device policy turns pairing off, the call fails with `blocked_by_device_policy`.
+- Whenever the call fails, open the stream on the connection you have, as before.
+
+Example arguments:
+
+```json
+{
+  "device_id": "nodekey:2de6d32549084995e0bd5c6a8c0f5b6f6c2f5a8e0d4b7a1c9e3f2a6b8d0c4e71",
+  "session_id": "session:<uuid>",
+  "block_id": "block:<uuid>"
+}
+```
+
+Example result:
+
+```json
+{"address": "rxAQEgNyZXgtcmVsYXktYS5leGFtcGxlLmNvbTo0NDM"}
+```
+
 ### `server.pairing.close`
 
 Stop new devices from asking to pair. Paired devices stay paired.
@@ -2585,7 +2711,7 @@ None.
 Result:
 
 - `pairing` (object, required): The pairing status after the call.
-  - `state` (string, required): 'off' (no device is paired and no pairing window is open), 'starting' (coming online), or 'on' (paired devices can connect). Treat a value you don't know as 'starting'.
+  - `state` (string, required): 'off' (no device is paired, no guest is admitted, and no pairing window is open), 'starting' (coming online), or 'on' (paired devices can connect). Treat a value you don't know as 'starting'.
   - `error` (string): Why pairing couldn't come online, such as no network. Left out when there is no problem.
   - `open_until` (string): Until when a new device can ask to pair, as an RFC 3339 timestamp. Left out when no new device can. Allowing a device closes the window early.
   - `request` (object): The device that has asked to pair and is waiting for an answer. Left out when no device is waiting. Answer it with server.pairing.confirm or server.pairing.reject.
@@ -2598,6 +2724,11 @@ Result:
     - `name` (string): What the device called itself when it paired, such as Jack's iPhone. Left out when the device gave none.
     - `paired_at` (string): When the device paired, as an RFC 3339 timestamp. Left out when the server didn't record it.
     - `connected` (boolean): True while the device has a connection to the server open. Left out when it has none.
+  - `guests` (array of objects or null): The devices that server.pairing.admit let in without pairing, oldest first. Left out when there are none.
+    - `id` (string, required): Identifies the device, such as nodekey:7a10….
+    - `client_id` (string, required): The client the guest stands for. It is a client of the server that admitted the guest, not of this one.
+    - `admitted_at` (string, required): When the guest was admitted, as an RFC 3339 timestamp.
+    - `connected` (boolean): True while the guest has a connection to the server open. Left out when it has none.
 
 Notes:
 
@@ -2635,7 +2766,7 @@ Arguments:
 Result:
 
 - `pairing` (object, required): The pairing status after the call.
-  - `state` (string, required): 'off' (no device is paired and no pairing window is open), 'starting' (coming online), or 'on' (paired devices can connect). Treat a value you don't know as 'starting'.
+  - `state` (string, required): 'off' (no device is paired, no guest is admitted, and no pairing window is open), 'starting' (coming online), or 'on' (paired devices can connect). Treat a value you don't know as 'starting'.
   - `error` (string): Why pairing couldn't come online, such as no network. Left out when there is no problem.
   - `open_until` (string): Until when a new device can ask to pair, as an RFC 3339 timestamp. Left out when no new device can. Allowing a device closes the window early.
   - `request` (object): The device that has asked to pair and is waiting for an answer. Left out when no device is waiting. Answer it with server.pairing.confirm or server.pairing.reject.
@@ -2648,6 +2779,11 @@ Result:
     - `name` (string): What the device called itself when it paired, such as Jack's iPhone. Left out when the device gave none.
     - `paired_at` (string): When the device paired, as an RFC 3339 timestamp. Left out when the server didn't record it.
     - `connected` (boolean): True while the device has a connection to the server open. Left out when it has none.
+  - `guests` (array of objects or null): The devices that server.pairing.admit let in without pairing, oldest first. Left out when there are none.
+    - `id` (string, required): Identifies the device, such as nodekey:7a10….
+    - `client_id` (string, required): The client the guest stands for. It is a client of the server that admitted the guest, not of this one.
+    - `admitted_at` (string, required): When the guest was admitted, as an RFC 3339 timestamp.
+    - `connected` (boolean): True while the guest has a connection to the server open. Left out when it has none.
 
 Notes:
 
@@ -2698,7 +2834,7 @@ Arguments:
 Result:
 
 - `pairing` (object, required): The pairing status after the call.
-  - `state` (string, required): 'off' (no device is paired and no pairing window is open), 'starting' (coming online), or 'on' (paired devices can connect). Treat a value you don't know as 'starting'.
+  - `state` (string, required): 'off' (no device is paired, no guest is admitted, and no pairing window is open), 'starting' (coming online), or 'on' (paired devices can connect). Treat a value you don't know as 'starting'.
   - `error` (string): Why pairing couldn't come online, such as no network. Left out when there is no problem.
   - `open_until` (string): Until when a new device can ask to pair, as an RFC 3339 timestamp. Left out when no new device can. Allowing a device closes the window early.
   - `request` (object): The device that has asked to pair and is waiting for an answer. Left out when no device is waiting. Answer it with server.pairing.confirm or server.pairing.reject.
@@ -2711,6 +2847,11 @@ Result:
     - `name` (string): What the device called itself when it paired, such as Jack's iPhone. Left out when the device gave none.
     - `paired_at` (string): When the device paired, as an RFC 3339 timestamp. Left out when the server didn't record it.
     - `connected` (boolean): True while the device has a connection to the server open. Left out when it has none.
+  - `guests` (array of objects or null): The devices that server.pairing.admit let in without pairing, oldest first. Left out when there are none.
+    - `id` (string, required): Identifies the device, such as nodekey:7a10….
+    - `client_id` (string, required): The client the guest stands for. It is a client of the server that admitted the guest, not of this one.
+    - `admitted_at` (string, required): When the guest was admitted, as an RFC 3339 timestamp.
+    - `connected` (boolean): True while the guest has a connection to the server open. Left out when it has none.
 - `link` (string, required): The pairing link, such as rex://pair?a=…&n=Studio&t=…. Show it as a QR code or copy it to the new device. Every call returns a new link, and a device can use it to ask to pair only until pairing.open_until. Don't log it.
 
 Notes:
@@ -2760,7 +2901,7 @@ Arguments:
 Result:
 
 - `pairing` (object, required): The pairing status after the call.
-  - `state` (string, required): 'off' (no device is paired and no pairing window is open), 'starting' (coming online), or 'on' (paired devices can connect). Treat a value you don't know as 'starting'.
+  - `state` (string, required): 'off' (no device is paired, no guest is admitted, and no pairing window is open), 'starting' (coming online), or 'on' (paired devices can connect). Treat a value you don't know as 'starting'.
   - `error` (string): Why pairing couldn't come online, such as no network. Left out when there is no problem.
   - `open_until` (string): Until when a new device can ask to pair, as an RFC 3339 timestamp. Left out when no new device can. Allowing a device closes the window early.
   - `request` (object): The device that has asked to pair and is waiting for an answer. Left out when no device is waiting. Answer it with server.pairing.confirm or server.pairing.reject.
@@ -2773,6 +2914,11 @@ Result:
     - `name` (string): What the device called itself when it paired, such as Jack's iPhone. Left out when the device gave none.
     - `paired_at` (string): When the device paired, as an RFC 3339 timestamp. Left out when the server didn't record it.
     - `connected` (boolean): True while the device has a connection to the server open. Left out when it has none.
+  - `guests` (array of objects or null): The devices that server.pairing.admit let in without pairing, oldest first. Left out when there are none.
+    - `id` (string, required): Identifies the device, such as nodekey:7a10….
+    - `client_id` (string, required): The client the guest stands for. It is a client of the server that admitted the guest, not of this one.
+    - `admitted_at` (string, required): When the guest was admitted, as an RFC 3339 timestamp.
+    - `connected` (boolean): True while the guest has a connection to the server open. Left out when it has none.
 
 Notes:
 
@@ -2811,7 +2957,7 @@ Arguments:
 Result:
 
 - `pairing` (object, required): The pairing status after the call.
-  - `state` (string, required): 'off' (no device is paired and no pairing window is open), 'starting' (coming online), or 'on' (paired devices can connect). Treat a value you don't know as 'starting'.
+  - `state` (string, required): 'off' (no device is paired, no guest is admitted, and no pairing window is open), 'starting' (coming online), or 'on' (paired devices can connect). Treat a value you don't know as 'starting'.
   - `error` (string): Why pairing couldn't come online, such as no network. Left out when there is no problem.
   - `open_until` (string): Until when a new device can ask to pair, as an RFC 3339 timestamp. Left out when no new device can. Allowing a device closes the window early.
   - `request` (object): The device that has asked to pair and is waiting for an answer. Left out when no device is waiting. Answer it with server.pairing.confirm or server.pairing.reject.
@@ -2824,6 +2970,11 @@ Result:
     - `name` (string): What the device called itself when it paired, such as Jack's iPhone. Left out when the device gave none.
     - `paired_at` (string): When the device paired, as an RFC 3339 timestamp. Left out when the server didn't record it.
     - `connected` (boolean): True while the device has a connection to the server open. Left out when it has none.
+  - `guests` (array of objects or null): The devices that server.pairing.admit let in without pairing, oldest first. Left out when there are none.
+    - `id` (string, required): Identifies the device, such as nodekey:7a10….
+    - `client_id` (string, required): The client the guest stands for. It is a client of the server that admitted the guest, not of this one.
+    - `admitted_at` (string, required): When the guest was admitted, as an RFC 3339 timestamp.
+    - `connected` (boolean): True while the guest has a connection to the server open. Left out when it has none.
 
 Notes:
 
@@ -2926,7 +3077,7 @@ Result:
   - `control_url` (string): The control server the device uses, such as a Headscale server. Left out for Tailscale's own, while built-in Tailscale is off, and by older servers.
   - `outbound` (boolean): True if commands and apps on the server's machine may connect to tailnet devices through the device. Left out when that's off, while built-in Tailscale is off, and by older servers.
 - `pairing` (object): The status of pairing: whether paired devices can reach the server, a device that is asking to pair, and the paired devices. Present only when the server can pair and the caller connected through the server's Unix socket or named pipe, where pairing is managed.
-  - `state` (string, required): 'off' (no device is paired and no pairing window is open), 'starting' (coming online), or 'on' (paired devices can connect). Treat a value you don't know as 'starting'.
+  - `state` (string, required): 'off' (no device is paired, no guest is admitted, and no pairing window is open), 'starting' (coming online), or 'on' (paired devices can connect). Treat a value you don't know as 'starting'.
   - `error` (string): Why pairing couldn't come online, such as no network. Left out when there is no problem.
   - `open_until` (string): Until when a new device can ask to pair, as an RFC 3339 timestamp. Left out when no new device can. Allowing a device closes the window early.
   - `request` (object): The device that has asked to pair and is waiting for an answer. Left out when no device is waiting. Answer it with server.pairing.confirm or server.pairing.reject.
@@ -2939,11 +3090,16 @@ Result:
     - `name` (string): What the device called itself when it paired, such as Jack's iPhone. Left out when the device gave none.
     - `paired_at` (string): When the device paired, as an RFC 3339 timestamp. Left out when the server didn't record it.
     - `connected` (boolean): True while the device has a connection to the server open. Left out when it has none.
+  - `guests` (array of objects or null): The devices that server.pairing.admit let in without pairing, oldest first. Left out when there are none.
+    - `id` (string, required): Identifies the device, such as nodekey:7a10….
+    - `client_id` (string, required): The client the guest stands for. It is a client of the server that admitted the guest, not of this one.
+    - `admitted_at` (string, required): When the guest was admitted, as an RFC 3339 timestamp.
+    - `connected` (boolean): True while the guest has a connection to the server open. Left out when it has none.
 - `api_revision` (integer): The newest revision of the API the server supports. Left out when it is 0.
 - `api_min_revision` (integer): The oldest revision of the API the server supports. Left out when it is 0.
 - `config` (object, required): The configuration file the server loaded most recently. Always present, even when there is no file.
   - `generation` (integer, required): How many times the server has loaded its configuration file since it started, counting from 1. It goes up on every load, even one that fails.
-  - `hash` (string, required): Identifies the keymap the configuration produced in this load, as a SHA-256 in lowercase hexadecimal. A load that produces the same keymap has the same hash. Empty if there's no file.
+  - `hash` (string, required): Identifies the server's part of every client's keymap, as a SHA-256 in lowercase hexadecimal. It covers the configuration file, and the actions and default keys of the server's block types. It matches config.hash in client.keymap.
 - `listeners` (array of objects or null): Each endpoint the server accepts connections on, primary first. Servers older than API revision 12 leave it out. Doesn't include built-in Tailscale, which the tailscale member describes. From API revision 57, the list can shrink while the server runs, when the device policy turns off an extra listener.
   - `endpoint` (string, required): The endpoint the listener was configured with, such as unix:///run/rex.sock, 127.0.0.1:7297, or tailnet://:7297.
   - `addresses` (array of strings or null): The addresses the listener is bound to, such as a socket path or 127.0.0.1:54321. They show the port that an endpoint like 127.0.0.1:0 got. Left out when the server can't tell.
@@ -3015,7 +3171,7 @@ Result:
 Notes:
 
 - Two servers report the same `host_id` only when they see the same files, as two servers run by one user on one machine usually do. If the values differ, or either one is missing, assume the servers don't share files. The value means nothing else.
-- `config` describes the last load of the configuration file. Its `generation` and `hash` match the `config` of a `client.keymap` result taken at the same moment.
+- `config.generation` counts the loads of the configuration file. `config.hash` covers what the last load produced and the actions and default keys of the server's block types. Both match the `config` of a `client.keymap` result taken at the same moment.
 - A client that saved a keymap can compare `config.hash` and `instance_id` with the values it saved. If either differs, call `client.keymap` again.
 - Later changes to `tailscale` arrive as `tailscale_status_changed` events, which only connections that called `session.attach_all` or `session.bootstrap` receive.
 - `pairing` appears only for a caller that connected through the server's Unix socket or named pipe, because only those callers may manage pairing. Every other caller, such as one over built-in Tailscale or a paired device, gets no `pairing`, just as on a server that can't pair devices. No event reports changes to it, so call `server.status` again to see them. It never holds the pairing link.
@@ -3644,7 +3800,7 @@ Result:
     - `control_url` (string): The control server the device uses, such as a Headscale server. Left out for Tailscale's own, while built-in Tailscale is off, and by older servers.
     - `outbound` (boolean): True if commands and apps on the server's machine may connect to tailnet devices through the device. Left out when that's off, while built-in Tailscale is off, and by older servers.
   - `pairing` (object): The status of pairing: whether paired devices can reach the server, a device that is asking to pair, and the paired devices. Present only when the server can pair and the caller connected through the server's Unix socket or named pipe, where pairing is managed.
-    - `state` (string, required): 'off' (no device is paired and no pairing window is open), 'starting' (coming online), or 'on' (paired devices can connect). Treat a value you don't know as 'starting'.
+    - `state` (string, required): 'off' (no device is paired, no guest is admitted, and no pairing window is open), 'starting' (coming online), or 'on' (paired devices can connect). Treat a value you don't know as 'starting'.
     - `error` (string): Why pairing couldn't come online, such as no network. Left out when there is no problem.
     - `open_until` (string): Until when a new device can ask to pair, as an RFC 3339 timestamp. Left out when no new device can. Allowing a device closes the window early.
     - `request` (object): The device that has asked to pair and is waiting for an answer. Left out when no device is waiting. Answer it with server.pairing.confirm or server.pairing.reject.
@@ -3657,11 +3813,16 @@ Result:
       - `name` (string): What the device called itself when it paired, such as Jack's iPhone. Left out when the device gave none.
       - `paired_at` (string): When the device paired, as an RFC 3339 timestamp. Left out when the server didn't record it.
       - `connected` (boolean): True while the device has a connection to the server open. Left out when it has none.
+    - `guests` (array of objects or null): The devices that server.pairing.admit let in without pairing, oldest first. Left out when there are none.
+      - `id` (string, required): Identifies the device, such as nodekey:7a10….
+      - `client_id` (string, required): The client the guest stands for. It is a client of the server that admitted the guest, not of this one.
+      - `admitted_at` (string, required): When the guest was admitted, as an RFC 3339 timestamp.
+      - `connected` (boolean): True while the guest has a connection to the server open. Left out when it has none.
   - `api_revision` (integer): The newest revision of the API the server supports. Left out when it is 0.
   - `api_min_revision` (integer): The oldest revision of the API the server supports. Left out when it is 0.
   - `config` (object, required): The configuration file the server loaded most recently. Always present, even when there is no file.
     - `generation` (integer, required): How many times the server has loaded its configuration file since it started, counting from 1. It goes up on every load, even one that fails.
-    - `hash` (string, required): Identifies the keymap the configuration produced in this load, as a SHA-256 in lowercase hexadecimal. A load that produces the same keymap has the same hash. Empty if there's no file.
+    - `hash` (string, required): Identifies the server's part of every client's keymap, as a SHA-256 in lowercase hexadecimal. It covers the configuration file, and the actions and default keys of the server's block types. It matches config.hash in client.keymap.
   - `listeners` (array of objects or null): Each endpoint the server accepts connections on, primary first. Servers older than API revision 12 leave it out. Doesn't include built-in Tailscale, which the tailscale member describes. From API revision 57, the list can shrink while the server runs, when the device policy turns off an extra listener.
     - `endpoint` (string, required): The endpoint the listener was configured with, such as unix:///run/rex.sock, 127.0.0.1:7297, or tailnet://:7297.
     - `addresses` (array of strings or null): The addresses the listener is bound to, such as a socket path or 127.0.0.1:54321. They show the port that an endpoint like 127.0.0.1:0 got. Left out when the server can't tell.
@@ -4051,6 +4212,12 @@ Result:
     - `description` (string): What the method does.
     - `input_schema` (any): A JSON Schema for the method's arguments.
     - `output_schema` (any): A JSON Schema for the method's result.
+    - `action` (object or null): Describes the method to people, if it is an action that they can perform. Left out if the method is meant only for programs, and by older servers.
+      - `title` (string, required): The name to show people, such as Go to Folder.
+      - `description` (string): A sentence about what the action does.
+      - `category` (string): A group of related actions, such as Pane.
+      - `keywords` (string): More words to search for the action by, separated by spaces.
+      - `repeats` (boolean): True if holding the key down should run the action again, as holding an arrow key does.
     - `actions` (array of objects or null): The actions that call this method, in the order the creator declares them.
       - `name` (string, required): The action's short name, such as reset. Its full name, used in key bindings, is the creator's name, a dot, and this name.
       - `title` (string, required): The name to show a person, such as Reset Terminal.
@@ -4059,6 +4226,11 @@ Result:
       - `keywords` (string): More words to search for the action by, separated by spaces.
       - `args` (any): The fixed arguments the method is called with when the action runs. Left out when there are none.
       - `repeats` (boolean): True if holding the key down should run the action again, as holding an arrow key does.
+  - `keys` (array of objects or null): The default keys of the blocks. The block handles them itself. If several entries have the same key, pressing it performs the first one whose action applies at that moment. Left out when there are none, and by older servers.
+    - `key` (string, required): The key to press. This is the character that the key types, such as r, G or ?, or a name, such as enter, space or pgdown. Modifiers come first, as in ctrl+c or ctrl+alt+x. They are ctrl, alt, shift and super. The case of a letter matters. If you can't read a key, skip the entry and keep the others.
+    - `action` (string, required): The name of the action that the key performs, which is the short name of the method it calls. If you don't know the method, skip the entry and keep the others.
+    - `args` (any): The arguments the method is called with when the key is pressed. Left out when the key supplies none. If the method requires some, the block can ask the person for them.
+    - `title` (string, required): What the key does, such as Show as Hex.
 
 Notes:
 
@@ -7179,6 +7351,38 @@ This creator makes blocks of these flavors:
 
 - `com.superlogical.viewer.file`
 
+### `com.superlogical.viewer.clear_filter`
+
+Remove the filter, and show the whole list again. The call fails with the error code conflict if the list has no filter.
+
+Arguments under `args`:
+
+None.
+
+Result:
+
+An empty object, `{}`.
+
+Notes:
+
+- Call it as `com.superlogical.viewer.clear_filter` with `session_id`, `block_id`, and this method's own arguments under `args`.
+
+### `com.superlogical.viewer.close`
+
+Close the viewer, and with it the block.
+
+Arguments under `args`:
+
+None.
+
+Result:
+
+An empty object, `{}`.
+
+Notes:
+
+- Call it as `com.superlogical.viewer.close` with `session_id`, `block_id`, and this method's own arguments under `args`.
+
 ### `com.superlogical.viewer.drop`
 
 Tells the block that items were dropped on the cell at. Leave at out for a drop with no position, such as a paste. The output is empty when the block needs nothing more. An error with the code refused means the block declined the items, and its message says why. Call it only on a block whose flavor lists drop.
@@ -7207,6 +7411,86 @@ Notes:
 
 - Call it as `com.superlogical.viewer.drop` with `session_id`, `block_id`, and this method's own arguments under `args`.
 
+### `com.superlogical.viewer.filter`
+
+Show only the names in the list that contain the given text. If the list was hidden, this also shows it. The file on the screen does not change, even if its name does not match. The filter stays until clear_filter is called or the viewer gets another list. The call fails with the error code conflict if there is no list.
+
+Arguments under `args`:
+
+- `text` (string, required): The text that a name must contain to stay in the list. Case does not matter. To show every name again, call clear_filter.
+
+Result:
+
+An empty object, `{}`.
+
+Notes:
+
+- Call it as `com.superlogical.viewer.filter` with `session_id`, `block_id`, and this method's own arguments under `args`.
+
+### `com.superlogical.viewer.go_parent`
+
+Go back from a file to the archive or folder that it is in. The call fails with the error code conflict if the viewer has not gone into an archive or folder.
+
+Arguments under `args`:
+
+None.
+
+Result:
+
+An empty object, `{}`.
+
+Notes:
+
+- Call it as `com.superlogical.viewer.go_parent` with `session_id`, `block_id`, and this method's own arguments under `args`.
+
+### `com.superlogical.viewer.half_page_down`
+
+Scroll down half a page. The call fails with the error code conflict if there is nothing to scroll, or while a view is loading.
+
+Arguments under `args`:
+
+None.
+
+Result:
+
+An empty object, `{}`.
+
+Notes:
+
+- Call it as `com.superlogical.viewer.half_page_down` with `session_id`, `block_id`, and this method's own arguments under `args`.
+
+### `com.superlogical.viewer.half_page_up`
+
+Scroll up half a page. The call fails with the error code conflict if there is nothing to scroll, or while a view is loading.
+
+Arguments under `args`:
+
+None.
+
+Result:
+
+An empty object, `{}`.
+
+Notes:
+
+- Call it as `com.superlogical.viewer.half_page_up` with `session_id`, `block_id`, and this method's own arguments under `args`.
+
+### `com.superlogical.viewer.next_view`
+
+Show the file in the next view that can show it. After the last view comes the first one. The call returns before the view has loaded. It fails with the error code conflict if no other view can show the file, or if the viewer has not found the type of the file yet.
+
+Arguments under `args`:
+
+None.
+
+Result:
+
+An empty object, `{}`.
+
+Notes:
+
+- Call it as `com.superlogical.viewer.next_view` with `session_id`, `block_id`, and this method's own arguments under `args`.
+
 ### `com.superlogical.viewer.open`
 
 Shows items in the block, starting with the one at index. The output is empty if the block accepts them. It sets declined if another block should be tried instead. An error with the code refused means the block can't show them, and its message says why. Call it only on a block whose flavor lists open.
@@ -7228,3 +7512,379 @@ Result:
 Notes:
 
 - Call it as `com.superlogical.viewer.open` with `session_id`, `block_id`, and this method's own arguments under `args`.
+
+### `com.superlogical.viewer.open_entry`
+
+Go into the archive or folder on the screen, and show one of the files in it. That is the file that was shown last, or the first one. The call returns before the file has loaded. It fails with the error code conflict if there is nothing to go into, and with the error code refused if the archive or folder is itself inside another one.
+
+Arguments under `args`:
+
+None.
+
+Result:
+
+An empty object, `{}`.
+
+Notes:
+
+- Call it as `com.superlogical.viewer.open_entry` with `session_id`, `block_id`, and this method's own arguments under `args`.
+
+### `com.superlogical.viewer.page_down`
+
+Scroll down one page. The call fails with the error code conflict if there is nothing to scroll, or while a view is loading.
+
+Arguments under `args`:
+
+None.
+
+Result:
+
+An empty object, `{}`.
+
+Notes:
+
+- Call it as `com.superlogical.viewer.page_down` with `session_id`, `block_id`, and this method's own arguments under `args`.
+
+### `com.superlogical.viewer.page_up`
+
+Scroll up one page. The call fails with the error code conflict if there is nothing to scroll, or while a view is loading.
+
+Arguments under `args`:
+
+None.
+
+Result:
+
+An empty object, `{}`.
+
+Notes:
+
+- Call it as `com.superlogical.viewer.page_up` with `session_id`, `block_id`, and this method's own arguments under `args`.
+
+### `com.superlogical.viewer.previous_view`
+
+Show the file in the previous view that can show it. Before the first view comes the last one. The call returns before the view has loaded. It fails with the error code conflict if no other view can show the file, or if the viewer has not found the type of the file yet.
+
+Arguments under `args`:
+
+None.
+
+Result:
+
+An empty object, `{}`.
+
+Notes:
+
+- Call it as `com.superlogical.viewer.previous_view` with `session_id`, `block_id`, and this method's own arguments under `args`.
+
+### `com.superlogical.viewer.reload`
+
+Read the file again. This also finds its type again, in case the file has changed. The view keeps its position. The call returns before the file has loaded. It fails with the error code conflict if there is no file to read.
+
+Arguments under `args`:
+
+None.
+
+Result:
+
+An empty object, `{}`.
+
+Notes:
+
+- Call it as `com.superlogical.viewer.reload` with `session_id`, `block_id`, and this method's own arguments under `args`.
+
+### `com.superlogical.viewer.scroll_down`
+
+Scroll down one row. The call fails with the error code conflict if there is nothing to scroll, or while a view is loading.
+
+Arguments under `args`:
+
+None.
+
+Result:
+
+An empty object, `{}`.
+
+Notes:
+
+- Call it as `com.superlogical.viewer.scroll_down` with `session_id`, `block_id`, and this method's own arguments under `args`.
+
+### `com.superlogical.viewer.scroll_left`
+
+Scroll half the width of the pane to the left. The call fails with the error code conflict if there is nothing to scroll, or while a view is loading.
+
+Arguments under `args`:
+
+None.
+
+Result:
+
+An empty object, `{}`.
+
+Notes:
+
+- Call it as `com.superlogical.viewer.scroll_left` with `session_id`, `block_id`, and this method's own arguments under `args`.
+
+### `com.superlogical.viewer.scroll_right`
+
+Scroll half the width of the pane to the right. The call fails with the error code conflict if there is nothing to scroll, or while a view is loading.
+
+Arguments under `args`:
+
+None.
+
+Result:
+
+An empty object, `{}`.
+
+Notes:
+
+- Call it as `com.superlogical.viewer.scroll_right` with `session_id`, `block_id`, and this method's own arguments under `args`.
+
+### `com.superlogical.viewer.scroll_to_bottom`
+
+Go to the end of the file. The call fails with the error code conflict if there is nothing to scroll, or while a view is loading.
+
+Arguments under `args`:
+
+None.
+
+Result:
+
+An empty object, `{}`.
+
+Notes:
+
+- Call it as `com.superlogical.viewer.scroll_to_bottom` with `session_id`, `block_id`, and this method's own arguments under `args`.
+
+### `com.superlogical.viewer.scroll_to_top`
+
+Go to the start of the file. The call fails with the error code conflict if there is nothing to scroll, or while a view is loading.
+
+Arguments under `args`:
+
+None.
+
+Result:
+
+An empty object, `{}`.
+
+Notes:
+
+- Call it as `com.superlogical.viewer.scroll_to_top` with `session_id`, `block_id`, and this method's own arguments under `args`.
+
+### `com.superlogical.viewer.scroll_up`
+
+Scroll up one row. The call fails with the error code conflict if there is nothing to scroll, or while a view is loading.
+
+Arguments under `args`:
+
+None.
+
+Result:
+
+An empty object, `{}`.
+
+Notes:
+
+- Call it as `com.superlogical.viewer.scroll_up` with `session_id`, `block_id`, and this method's own arguments under `args`.
+
+### `com.superlogical.viewer.select_first`
+
+Show the first file in the list. The list holds the items that the viewer was given, or the contents of an archive or folder. The call returns before the file has loaded. It fails with the error code conflict if there is no list, or no file to move to.
+
+Arguments under `args`:
+
+None.
+
+Result:
+
+An empty object, `{}`.
+
+Notes:
+
+- Call it as `com.superlogical.viewer.select_first` with `session_id`, `block_id`, and this method's own arguments under `args`.
+
+### `com.superlogical.viewer.select_last`
+
+Show the last file in the list. The list holds the items that the viewer was given, or the contents of an archive or folder. The call returns before the file has loaded. It fails with the error code conflict if there is no list, or no file to move to.
+
+Arguments under `args`:
+
+None.
+
+Result:
+
+An empty object, `{}`.
+
+Notes:
+
+- Call it as `com.superlogical.viewer.select_last` with `session_id`, `block_id`, and this method's own arguments under `args`.
+
+### `com.superlogical.viewer.select_next`
+
+Show the next file in the list. The list holds the items that the viewer was given, or the contents of an archive or folder. The call returns before the file has loaded. It fails with the error code conflict if there is no list, or no file to move to.
+
+Arguments under `args`:
+
+None.
+
+Result:
+
+An empty object, `{}`.
+
+Notes:
+
+- Call it as `com.superlogical.viewer.select_next` with `session_id`, `block_id`, and this method's own arguments under `args`.
+
+### `com.superlogical.viewer.select_previous`
+
+Show the previous file in the list. The list holds the items that the viewer was given, or the contents of an archive or folder. The call returns before the file has loaded. It fails with the error code conflict if there is no list, or no file to move to.
+
+Arguments under `args`:
+
+None.
+
+Result:
+
+An empty object, `{}`.
+
+Notes:
+
+- Call it as `com.superlogical.viewer.select_previous` with `session_id`, `block_id`, and this method's own arguments under `args`.
+
+### `com.superlogical.viewer.shortcuts`
+
+List what a person can do in the block now, and the keys for it.
+
+Arguments under `args`:
+
+None.
+
+Result:
+
+- `actions` (array of objects or null, required): What a person can do in the block now. An action can be listed more than once, with different arguments.
+  - `method` (string, required): The method that performs the action.
+  - `args` (object): The arguments to call the method with. Left out if the action supplies none, even if the method requires some.
+  - `title` (string, required): What the action does, in a few words.
+  - `description` (string): What the action does, in more detail.
+  - `category` (string): A heading that groups related actions.
+  - `keys` (array of strings or null): The keys that perform the action now, such as r or ctrl+c.
+  - `checked` (boolean): True if the action turns something on or off, and it is on now.
+  - `disabled_reason` (string): Why the action cannot run now. Left out if it can run.
+
+Notes:
+
+- Call it as `com.superlogical.viewer.shortcuts` with `session_id`, `block_id`, and this method's own arguments under `args`.
+
+### `com.superlogical.viewer.show_view`
+
+Show the file in the view with the given name. The call returns before the view has loaded. It fails with the error code conflict if the view cannot show the file, or if the viewer has not found the type of the file yet.
+
+Arguments under `args`:
+
+- `view` (string, required): The view to show: image, table, json, archive, folder, text, hex or info.
+
+Result:
+
+An empty object, `{}`.
+
+Notes:
+
+- Call it as `com.superlogical.viewer.show_view` with `session_id`, `block_id`, and this method's own arguments under `args`.
+
+### `com.superlogical.viewer.toggle_header`
+
+Use the first row of a table as the header, or as data. The call fails with the error code conflict if the view on the screen does not have this setting, or while a view is loading.
+
+Arguments under `args`:
+
+None.
+
+Result:
+
+An empty object, `{}`.
+
+Notes:
+
+- Call it as `com.superlogical.viewer.toggle_header` with `session_id`, `block_id`, and this method's own arguments under `args`.
+
+### `com.superlogical.viewer.toggle_hex`
+
+Show the bytes of the file in the hex view. If the hex view is on the screen already, go back to the view that was shown before it. The call returns before the view has loaded. It fails with the error code conflict if the hex view cannot show the file, or if the viewer has not found the type of the file yet.
+
+Arguments under `args`:
+
+None.
+
+Result:
+
+An empty object, `{}`.
+
+Notes:
+
+- Call it as `com.superlogical.viewer.toggle_hex` with `session_id`, `block_id`, and this method's own arguments under `args`.
+
+### `com.superlogical.viewer.toggle_inspector`
+
+Show the details of the file next to the main pane, or hide them if they are shown. If the block is too narrow, the details appear once there is room. The call fails with the error code conflict if the viewer is empty.
+
+Arguments under `args`:
+
+None.
+
+Result:
+
+An empty object, `{}`.
+
+Notes:
+
+- Call it as `com.superlogical.viewer.toggle_inspector` with `session_id`, `block_id`, and this method's own arguments under `args`.
+
+### `com.superlogical.viewer.toggle_line_numbers`
+
+Show or hide the line numbers. The call fails with the error code conflict if the view on the screen does not have this setting, or while a view is loading.
+
+Arguments under `args`:
+
+None.
+
+Result:
+
+An empty object, `{}`.
+
+Notes:
+
+- Call it as `com.superlogical.viewer.toggle_line_numbers` with `session_id`, `block_id`, and this method's own arguments under `args`.
+
+### `com.superlogical.viewer.toggle_navigator`
+
+Show the list of files next to the main pane, or hide it if it is shown. If the block is too narrow, the list appears once there is room. The call fails with the error code conflict if there is no list, or if the list is already waiting for room.
+
+Arguments under `args`:
+
+None.
+
+Result:
+
+An empty object, `{}`.
+
+Notes:
+
+- Call it as `com.superlogical.viewer.toggle_navigator` with `session_id`, `block_id`, and this method's own arguments under `args`.
+
+### `com.superlogical.viewer.toggle_wrap`
+
+Turn line wrapping on or off. The call fails with the error code conflict if the view on the screen does not have this setting, or while a view is loading.
+
+Arguments under `args`:
+
+None.
+
+Result:
+
+An empty object, `{}`.
+
+Notes:
+
+- Call it as `com.superlogical.viewer.toggle_wrap` with `session_id`, `block_id`, and this method's own arguments under `args`.
