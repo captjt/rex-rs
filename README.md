@@ -47,6 +47,21 @@ async fn main() -> rex::Result<()> {
 `cargo run --example quickstart` runs a complete version against your local server and cleans up
 after itself.
 
+## Examples
+
+Each example creates its own session, runs against `REX_SERVER` or the default socket, and cleans
+up after itself:
+
+| Example | What it shows |
+| --- | --- |
+| [`quickstart`](https://github.com/captjt/rex-rs/blob/main/crates/rex/examples/quickstart.rs) | Connect, create a session, watch a terminal stream, run a command. |
+| [`terminal_input`](https://github.com/captjt/rex-rs/blob/main/crates/rex/examples/terminal_input.rs) | Atomic `Terminal::input` (`InputPart`), `submit`, `interrupt`, and driving non-terminal blocks with a terminal UI. |
+| [`file_browser`](https://github.com/captjt/rex-rs/blob/main/crates/rex/examples/file_browser.rs) | Drive `FileBrowser`: select, filter, show hidden files, rename, navigate folders, press keys, and list shortcuts. |
+| [`file_viewer`](https://github.com/captjt/rex-rs/blob/main/crates/rex/examples/file_viewer.rs) | Open files with `Client::open_items` and drive `Viewer`: switch views (including hex), toggle options, scroll, filter, and step into folders. |
+| [`drag_and_drop`](https://github.com/captjt/rex-rs/blob/main/crates/rex/examples/drag_and_drop.rs) | Drag from a file browser into a terminal (path and `copy_content` tar relay), inline `dnd::drop_text`, and >1 MiB `Terminal::paste`. |
+| [`plugin_blocks`](https://github.com/captjt/rex-rs/blob/main/crates/rex/examples/plugin_blocks.rs) | Discover creators, flavors, actions, default keys, plugins and hosts; create dynamic flavors (`new_block_flavor`, `Layout::options`); wait for availability; restart a local plugin. |
+| [`watch_blocks`](https://github.com/captjt/rex-rs/blob/main/crates/rex/examples/watch_blocks.rs) | Subscribe to 1.1 block and plugin events, decode typed block events, create an audio block, and step back with `server.focus_history.reverse`. |
+
 ## What's in it
 
 | Module | What it does |

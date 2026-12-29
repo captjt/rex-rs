@@ -57,6 +57,8 @@ version doesn't connect to Rex 1.0.1; use 0.1 with it.
 - The live tests no longer assume the server shares the test's files or network: they make
   their files through the server, in temporary directories on its machine, and tunnel to
   themselves. That lets them run against a server on another machine, such as in a container.
+- Examples for Rex 1.1 features under `crates/rex/examples/`: `terminal_input`, `file_browser`,
+  `file_viewer`, `drag_and_drop`, `plugin_blocks`, and `watch_blocks`.
 - Breaking: generated types follow the API. `block.close` takes `undoable_for_secs` instead of
   `undoable`; `data::Connect` gains `channel_nonce` and `session::NewBlock` gains `host`.
 
