@@ -62,6 +62,7 @@ impl DataStream {
                 block_id: block.block_id.clone(),
                 data_ref_id: data_ref_id.to_owned(),
                 subprotocol: Some(subprotocol.to_owned()),
+                channel_nonce: None,
             })
             .await?
             .ticket;

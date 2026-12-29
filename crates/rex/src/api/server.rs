@@ -22,11 +22,36 @@
 /// - A mistake that stops the file from loading, such as a Lua syntax error, doesn't fail the call. The server keeps the bindings, actions, and hosts from the last load that worked, and `diagnostics` reports the mistake.
 /// - If the file no longer exists, the reload removes the bindings, actions, and hosts it used to declare. That isn't an error.
 /// - `diagnostics` lists only problems in the file itself. A problem that depends on a client, such as a binding to an action that client doesn't have, is reported by `client.keymap` instead.
-/// - After the load, every connected client receives a `keymap_changed` event with the new `generation` and `hash`. A client can keep its keymap if its last `client.keymap` result has the same `hash` and came from the same server process, that is, the same `instance_id`.
+/// - After the load, every connected client receives a `keymap_changed` event with the new `generation` and `hash`. If the load starts, restarts, or stops any plugins, the event can take a few seconds. A client can keep its keymap if its last `client.keymap` result has the same `hash` and came from the same server process, that is, the same `instance_id`.
 /// - If the reload changes the host list, such as by adding or removing a `rex.host` declaration, every connected client also receives a `hosts_changed` event.
 /// - The server accepts this method only over its local Unix socket, or its named pipe on Windows. Over any other connection, such as TCP or Tailscale, the call fails with status 403.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, Default)]
 pub struct ConfigReload {}
+/// Restart one of the server's block plugins.
+///
+/// Calls `server.plugin_restart`. The result is [`plugin_restart::Output`].
+///
+/// The server accepts it only over its local socket.
+///
+/// # Notes
+///
+/// - `name` is the plugin's name, as `server.status` lists it in `plugins`.
+/// - The call returns once the restart has begun. The plugin's blocks are saved first, stay in their panes during the restart, and come back when the plugin is running again. Every client receives `plugins_changed` as the plugin's state changes.
+/// - It works in any state. A plugin that crashed, gave up, or exited starts at once with its crash count cleared. If a new version of its program is waiting, the new version starts.
+/// - Only a caller on the server's machine can call it. Other callers get status 403.
+/// - Errors: `plugin_not_found` if no plugin has the name, `plugin_disabled` if the configuration file disables it, and `plugins_not_running` while the server is starting or stopping.
+/// - The server accepts this method only over its local Unix socket, or its named pipe on Windows. Over any other connection, such as TCP or Tailscale, the call fails with status 403.
+///
+/// # Example arguments
+///
+/// ```json
+/// {"name": "notes"}
+/// ```
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, Default)]
+pub struct PluginRestart {
+    /// The plugin's name, as server.status lists it in plugins.
+    pub name: String,
+}
 /// Get the server's identity, session count, configuration, and Tailscale and pairing status.
 ///
 /// Calls `server.status`. The result is [`status::Output`].
@@ -34,7 +59,7 @@ pub struct ConfigReload {}
 /// # Notes
 ///
 /// - Two servers report the same `host_id` only when they see the same files, as two servers run by one user on one machine usually do. If the values differ, or either one is missing, assume the servers don't share files. The value means nothing else.
-/// - `config` describes the last load of the configuration file. Its `generation` and `hash` match the `config` of a `client.keymap` result taken at the same moment.
+/// - `config.generation` counts the loads of the configuration file. `config.hash` covers what the last load produced and the actions and default keys of the server's block types. Both match the `config` of a `client.keymap` result taken at the same moment.
 /// - A client that saved a keymap can compare `config.hash` and `instance_id` with the values it saved. If either differs, call `client.keymap` again.
 /// - Later changes to `tailscale` arrive as `tailscale_status_changed` events, which only connections that called `session.attach_all` or `session.bootstrap` receive.
 /// - `pairing` appears only for a caller that connected through the server's Unix socket or named pipe, because only those callers may manage pairing. Every other caller, such as one over built-in Tailscale or a paired device, gets no `pairing`, just as on a server that can't pair devices. No event reports changes to it, so call `server.status` again to see them. It never holds the pairing link.
@@ -91,6 +116,11 @@ impl crate::method::Method for ConfigReload {
     const NAME: &'static str = "server.config_reload";
     const ORDERED: bool = false;
     type Output = config_reload::Output;
+}
+impl crate::method::Method for PluginRestart {
+    const NAME: &'static str = "server.plugin_restart";
+    const ORDERED: bool = false;
+    type Output = plugin_restart::Output;
 }
 impl crate::method::Method for Status {
     const NAME: &'static str = "server.status";
@@ -273,8 +303,84 @@ pub mod config_reload {
         pub diagnostics: Vec<crate::api::types::Diagnostic>,
     }
 }
+/// Methods named `server.focus_history.*`.
+pub mod focus_history {
+    /// Step back through the focus changes the calling principal made.
+    ///
+    /// Calls `server.focus_history.reverse`. The result is [`reverse::Output`].
+    ///
+    /// Runs in order with the other ordered methods on its connection: the server waits for the ordered call before it to finish.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, Default)]
+    pub struct Reverse {
+        /// Only go back to a block in this session. The client must be attached to it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub session_id: Option<String>,
+        /// Only go back to a block in another session than this one.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub not_session_id: Option<String>,
+        /// Only go back to a block in this window.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub window_id: Option<String>,
+        /// Only go back to a block in another window than this one.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub not_window_id: Option<String>,
+        /// The cursor from an earlier result, to keep stepping back from where that call stopped. Leave it out to start from where focus is now.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub cursor: Option<u64>,
+    }
+    impl crate::method::Method for Reverse {
+        const NAME: &'static str = "server.focus_history.reverse";
+        const ORDERED: bool = true;
+        type Output = reverse::Output;
+    }
+    /// Types for [`super::Reverse`] (`server.focus_history.reverse`).
+    pub mod reverse {
+        /// The result.
+        pub type Output = crate::api::types::FocusHistoryReverse;
+    }
+}
 /// Methods named `server.pairing.*`.
 pub mod pairing {
+    /// Let a device open a client's data streams straight on the server that runs a block, without pairing it.
+    ///
+    /// Calls `server.pairing.admit`. The result is [`admit::Output`].
+    ///
+    /// # Notes
+    ///
+    /// - `device_id` is the public half of a key that the device makes for this purpose. Make a new key for each server you ask through.
+    /// - `session_id` and `block_id` name a block that runs on another server. The call is passed on to that server, which lets the device in and answers with its pairing `address`. The connection must be able to use the session, as for any session method.
+    /// - Keep `address` secret, and don't log it or save it. It holds keys that the other server keeps from strangers, as a pairing link does, though it has no token and can't be used to ask to pair.
+    /// - Dial `address` with the key, as for a server the device is paired with. The guest can open `/api/data` there and nothing else. It can present the tickets that `data.connect` gives the calling client for blocks on that server. A ticket for another client is refused.
+    /// - The other server drops a guest that has had no data stream connected for five minutes. Call again to come back. Calling again is always safe.
+    /// - After a reconnect that gave the client a new `client_id`, call again with the same key. The streams the guest opened under the old ID end at once.
+    /// - If the block runs on the server that was called, the call fails with `not_supported`. Open the block's data streams on the connection you have.
+    /// - Leave out `session_id` and `block_id` only when passing the call on for a client. The server that is called then admits the device itself, for the client in the frame's `forwarded_for`. Without a `forwarded_for` that call fails with `bad_request`. Set both members or neither.
+    /// - If the other server's pairing isn't running, the call starts it. That can take up to 30 seconds. If it can't come online, the call fails with `timeout` after 30 seconds, or sooner with `conflict`.
+    /// - If the key is already paired with the other server, or another caller admitted it, the call fails with `conflict`. Make a new key.
+    /// - If `device_id` is missing or isn't a device ID, the call fails with `bad_request`.
+    /// - If the other server can't pair devices, the call fails with `not_supported`. If its device policy turns pairing off, the call fails with `blocked_by_device_policy`.
+    /// - Whenever the call fails, open the stream on the connection you have, as before.
+    ///
+    /// # Example arguments
+    ///
+    /// ```json
+    /// {
+    ///   "device_id": "nodekey:2de6d32549084995e0bd5c6a8c0f5b6f6c2f5a8e0d4b7a1c9e3f2a6b8d0c4e71",
+    ///   "session_id": "session:<uuid>",
+    ///   "block_id": "block:<uuid>"
+    /// }
+    /// ```
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, Default)]
+    pub struct Admit {
+        /// The public key the device will connect with, such as nodekey:2de6…. Make a new key for each server.
+        pub device_id: String,
+        /// With block_id, a block that runs on another server. The call is passed on to that server. Leave both out to admit the device on this server, for the client in the request's forwarded_for.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub session_id: Option<String>,
+        /// The block whose server should admit the device. Set it with session_id.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub block_id: Option<String>,
+    }
     /// Stop new devices from asking to pair. Paired devices stay paired.
     ///
     /// Calls `server.pairing.close`. The result is [`close::Output`].
@@ -397,6 +503,11 @@ pub mod pairing {
         /// The id of the device to unpair, from the pairing status.
         pub device_id: String,
     }
+    impl crate::method::Method for Admit {
+        const NAME: &'static str = "server.pairing.admit";
+        const ORDERED: bool = false;
+        type Output = admit::Output;
+    }
     impl crate::method::Method for Close {
         const NAME: &'static str = "server.pairing.close";
         const ORDERED: bool = false;
@@ -421,6 +532,21 @@ pub mod pairing {
         const NAME: &'static str = "server.pairing.remove";
         const ORDERED: bool = false;
         type Output = remove::Output;
+    }
+    /// Types for [`super::Admit`] (`server.pairing.admit`).
+    pub mod admit {
+        /// The result.
+        ///
+        /// # Example
+        ///
+        /// ```json
+        /// {"address": "rxAQEgNyZXgtcmVsYXktYS5leGFtcGxlLmNvbTo0NDM"}
+        /// ```
+        #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, Default)]
+        pub struct Output {
+            /// The pairing address of the server that admitted the device. Dial it with the key in device_id. Keep it secret and don't log it.
+            pub address: String,
+        }
     }
     /// Types for [`super::Close`] (`server.pairing.close`).
     pub mod close {
@@ -557,6 +683,17 @@ pub mod pairing {
         }
     }
 }
+/// Types for [`super::PluginRestart`] (`server.plugin_restart`).
+pub mod plugin_restart {
+    /// The result.
+    ///
+    /// # Example
+    ///
+    /// ```json
+    /// {}
+    /// ```
+    pub type Output = crate::wire::Empty;
+}
 /// Types for [`super::Status`] (`server.status`).
 pub mod status {
     /// The result.
@@ -686,6 +823,9 @@ pub mod tailscale {
         /// The control server to sign in with if this call starts the device, such as https://headscale.example.com. If left out, the server uses its configured control server, or Tailscale's own.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub control_url: Option<String>,
+        /// True lets commands and apps on the server's machine connect to tailnet devices through the device, so the machine needs no Tailscale app. Off unless asked for. Applies on every call, even when the device is already on.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub outbound: Option<bool>,
     }
     /// Ask Tailscale for a sign-in link for the server's Tailscale device.
     ///

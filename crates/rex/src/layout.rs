@@ -109,6 +109,15 @@ impl Layout {
         self
     }
 
+    /// Sets a block node's options as JSON, for flavors created by name with [`Layout::flavor`]
+    /// such as block plugins. Has no effect on a split.
+    pub fn options(mut self, options: Value) -> Self {
+        if let Self::Block(b) = &mut self {
+            b.options = options;
+        }
+        self
+    }
+
     /// Sets a split's ratio, the fraction of the space `before` gets. Has no effect on a block.
     pub fn ratio(mut self, ratio: f64) -> Self {
         if let Self::Split(s) = &mut self {
@@ -183,5 +192,14 @@ mod tests {
     fn env_none_unsets() {
         let o = ShellOptions::default().env("A", "1").unset_env("B");
         assert_eq!(serde_json::to_value(&o).unwrap(), json!({"env": {"A": "1", "B": null}}));
+    }
+
+    #[test]
+    fn flavor_with_dynamic_options() {
+        let l = Layout::flavor("com.example.notes.pad").options(json!({"file": "todo.md"})).label("notes");
+        assert_eq!(
+            serde_json::to_value(&l).unwrap(),
+            json!({"block": {"flavor": "com.example.notes.pad", "label": "notes", "options": {"file": "todo.md"}}})
+        );
     }
 }

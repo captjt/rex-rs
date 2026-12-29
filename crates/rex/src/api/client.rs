@@ -100,11 +100,13 @@ pub struct Inspect {
 /// - The connection must be attached to `session_id`, with `session.attach`, `session.bootstrap`, or `session.attach_all`, or the call fails with `conflict`. If `session_id` names no session, the call fails with `session_not_found`.
 /// - Without `block_id`, the key goes to the session's focused block. The server reads it once, before any Lua function runs, so a function that moves focus doesn't change where the key goes. Either way, Lua functions see the block the key goes to as `ctx.block_id`.
 /// - On each connection, `client.key`, `client.action`, `block.event`, and the methods that change focus or the layout run one at a time, in the order they arrive. That keeps keys in the order you send them.
-/// - The key goes first to the Lua functions bound to it in this client's scripts, then to those in the configuration file. If none of them takes the key, it goes to the block.
-/// - Only a key bound to a Lua function reaches Lua, and only when it's pressed or repeating. Every other key goes straight to the block. `client.keymap` reports the bound keys as bindings for `client.key.forward`.
+/// - If a person bound this exact key to an action of this type of block, such as `com.superlogical.fs.rename`, the key goes to the block at once and no Lua function sees it. Any other key goes first to the Lua functions bound to it in this client's scripts, then to those in the configuration file. If none of them takes the key, it goes to the block.
+/// - A key that goes to the block performs the block's action bound to it. The server looks for bindings in this connection's last `client.keymap` request, this client's scripts, the configuration file, and the block's default keys. A block with a text field open can use the key as text instead.
+/// - If the key calls a method of the block, the call waits for the method to return. If the method fails, the call fails with the same error.
+/// - Only a key bound to a Lua function reaches Lua, and only when it's pressed or repeating. Every other key skips Lua. `client.keymap` reports the bound keys as bindings for `client.key.forward`.
 /// - If no Lua function takes the key and the session has no focused block, the key goes nowhere. The call still succeeds, with `handled` set to false.
 /// - To send a key sequence, wait until it's complete. Then send its last key as `key` and the keys before it in `prefix`, such as `["ctrl+b"]`. The server doesn't remember keys between requests.
-/// - A key with a `prefix` reaches only the functions bound to that exact sequence. A key without one reaches only the functions bound to that key alone.
+/// - A key with a `prefix` reaches only the functions bound to that exact sequence, and they always come before the block's own bindings. A key without one reaches only the functions bound to that key alone.
 /// - If no function takes a key sequence, only `key` goes on to the block. The keys in `prefix` never do.
 /// - A Lua function bound to a key may run for 5 seconds. If it raises an error or runs longer, the call fails and the key doesn't reach the block.
 /// - If an element of `prefix` isn't a key the server can read, the call fails with `bad_request`, and the message names the element.
@@ -151,7 +153,7 @@ pub struct Key {
 ///
 /// - Bindings stack in layers, from bottom to top: your `defaults`, then the account's configuration file, then the scripts this client loaded with `client.set_script`, then your `overrides`.
 /// - A layer's `name` becomes the `source` of its bindings and of warnings about it. If a name is empty, contains a colon, or is used by another layer in either list, the call fails with `bad_request`.
-/// - The keymap is always the calling client's, so a request that includes `client_id` fails with `bad_request`. So does a top-level `bindings` list, which older servers accepted. Send those bindings as a layer in `defaults` instead.
+/// - The keymap is always the calling client's. `client_id` is optional, but if present it must name the calling client, or the call fails with `bad_request`. A top-level `bindings` list, which older servers accepted, also fails with `bad_request`. Send those bindings as a layer in `defaults` instead.
 /// - A key sequence such as ctrl+b followed by c is `["ctrl+b", "c"]` in `keys`. The configuration file writes it as `ctrl+b>c`, but the result always lists the keys separately. The server doesn't split an element such as `ctrl+b>c`. It treats it as a key it can't read.
 /// - Keys the server can read come back in their standard spelling. `cmd+d` and `cmd+[KeyD]` are still different keys: the first follows the keyboard layout and the second names a physical key.
 /// - A key spelling the server can't read is kept as written, in either list, so a newer client keeps its keys. Only a removal with the same spelling can take it off. A sequence with any such key is kept the same way.
@@ -171,13 +173,15 @@ pub struct Key {
 /// - The server warns about a `client.mode.enter` binding whose `name` argument isn't a mode in the keymap, and about a declared mode with nothing bound in it.
 /// - An empty request returns the bindings of the configuration file and this client's scripts, without checking for unknown actions or wrong arguments.
 /// - When `actions` isn't empty, the server adds its own actions before checking: those the configuration file defines with `rex.action`, every block method, and every block action. A binding to one of these is never reported as unknown.
-/// - A binding with wrong arguments is kept, with a warning. A binding to a block method must pass arguments that match the method's input schema, and passing none counts as `{}`. A binding to a block action, or to a method with no input schema, must pass no arguments.
+/// - A binding with wrong arguments is kept, with a warning. A binding to a block method must pass arguments that match the method's input schema, and passing none counts as `{}`. A binding to a block action, or to a method with no input schema, must pass no arguments. There is one exception: if a block action has the same name as its method, a binding with a `block_type` can pass arguments that match the method's input schema.
 /// - A binding to an action from the configuration file must match the `args` schema the action declares, if it declares one. The client's own actions aren't checked, because the client checks their arguments itself.
 /// - `actions` in the result lists the configuration file's actions in the order it defines them, then each creator's methods and block actions, sorted by creator and then by method name. It doesn't repeat the actions you sent.
 /// - A block method in `actions` has no `title`, and its `args` is its input schema. Bind it, but don't show it in a menu. A block action has a `title` and no `args`.
 /// - `server_actions` changes only what `actions` lists in the result, not which actions bindings are checked against.
 /// - To show a diagnostic next to the binding it's about, match its `action`, `key`, and `mode` to the binding's.
 /// - A client can keep using a stored result while its request is unchanged and `config.instance_id` and `config.hash` both match. Call this method again after every `client.set_script` call, and after every `keymap_changed` event whose `hash` differs from the stored one.
+/// - `config.hash` covers the actions and default keys of the server's block types as well as the configuration file. If a plugin changes them, for example by adding a block type, you receive a `keymap_changed` event.
+/// - If a `keymap_changed` event arrives while you wait for a result, compare its `hash` with the result's `config.hash`. If they differ, the result may be out of date, so call this method again.
 ///
 /// # Example arguments
 ///
@@ -347,7 +351,7 @@ pub struct Reply {
 ///
 /// # Notes
 ///
-/// - The label always belongs to the client that sends the request. A request that includes `client_id` fails with `bad_request`.
+/// - The label always belongs to the client that sends the request. `client_id` is optional, but if present it must name that client, or the call fails with `bad_request`.
 /// - The server removes whitespace from both ends of `label` before it checks the label, so a label of only spaces removes the current one.
 /// - A label longer than 64 bytes, or one that isn't valid UTF-8 or contains a control character, fails with `bad_request`. The message says which rule it breaks.
 /// - Labels don't have to be unique. Two clients with the same label are told apart by their IDs.
@@ -371,7 +375,7 @@ pub struct SetLabel {
 ///
 /// # Notes
 ///
-/// - The scripts belong to this client and apply in every session it's attached to. A request that includes `session_id` or `client_id` fails with `bad_request`.
+/// - The scripts belong to this client and apply in every session it's attached to. A request that includes `session_id` fails with `bad_request`. `client_id` is optional, but if present it must name the calling client, or the call fails with `bad_request`.
 /// - If a script has a syntax error, raises an error, or runs longer than 5 seconds while it loads, the call fails with `bad_request`. The scripts loaded before keep running.
 /// - To see every key and key sequence the scripts bound to a function, call `client.keymap`. It reports each one as a binding for `client.key.forward`.
 /// - The keys that reach the scripts are fixed when they load. A function that a script binds later, while it runs, receives a key only if a function was already bound to that key or sequence when the scripts loaded.
@@ -405,13 +409,13 @@ pub struct SetScript {
 /// # Notes
 ///
 /// - The call reopens the caller's newest close that can still be undone, in whichever session it was. Each client has one history of closes for the whole server, and calling again reopens the one before. There is no redo.
-/// - A close can be undone only if it asked to be, with `undoable` set to true. `block.close`, `session.close_window`, and `session.destroy` take it. Send it when a person closed something. A close without it can't be undone.
-/// - When an attached client closes a block with `block.close`, or a window with `session.close_window`, and sends `undoable`, the server keeps the blocks running, out of every window, for about a minute, and sends `block_closed` only once it frees a block. Leaving the session frees the client's held blocks there at once.
-/// - When an attached client destroys a session with `session.destroy`, and sends `undoable`, the server keeps the whole session, hidden, for about a minute. Undoing that brings the session back at its place in the session list, with the same ID, as it was. A `session_created` event announces it, and a `session_moved` event follows unless it is last. No client is attached to it, the caller included, and its blocks have no owner: attach to it as to a new session. The closes the caller could have undone in the session before it destroyed it are still its to undo, by calling again. Another client's are freed.
+/// - A close can be undone only if it asked to be, with `undoable_for_secs` above zero. `block.close`, `session.close_window`, and `session.destroy` take it. Send it when a person closed something, with how many seconds they should be able to undo it for. The server holds for at most 600 seconds. A close without it can't be undone.
+/// - When an attached client closes a block with `block.close`, or a window with `session.close_window`, and sends `undoable_for_secs`, the server keeps the blocks running, out of every window, for that long, and sends `block_closed` only once it frees a block. Leaving the session frees the client's held blocks there at once.
+/// - When an attached client destroys a session with `session.destroy`, and sends `undoable_for_secs`, the server keeps the whole session, hidden, for that long. Undoing that brings the session back at its place in the session list, with the same ID, as it was. A `session_created` event announces it, and a `session_moved` event follows unless it is last. No client is attached to it, the caller included, and its blocks have no owner: attach to it as to a new session. The closes the caller could have undone in the session before it destroyed it are still its to undo, by calling again. Another client's are freed.
 /// - The blocks come back where they were, with the same block, split, layer, and window IDs, owned by the caller. A closed window comes back at its place in the window order.
 /// - Focus moves to what came back, for every client attached to the session. A reopened block becomes its window's focused block, its window becomes the active window, and a zoom on another block there ends. A reopened window becomes the active window, with the focus and zoom it had. A session comes back with the active window and focus it was destroyed with. The answer names the session, window, and block, so the client can show them, and the place becomes the newest in the caller's focus history.
 /// - The close ended the blocks' data streams with `block_closed`. Open them again.
-/// - If there is nothing left to reopen, the call fails with `not_found`. A request that includes `client_id` fails with `bad_request`.
+/// - If there is nothing left to reopen, the call fails with `not_found`. `client_id` is optional, but if present it must name the calling client, or the call fails with `bad_request`.
 ///
 /// # Example arguments
 ///
@@ -682,7 +686,7 @@ pub mod keymap {
     /// Appears at `client.keymap#input/defaults[]/bindings[]`.
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, Default)]
     pub struct Binding {
-        /// The keys that trigger the binding, such as cmd+k, or cmd+[KeyK] for a key by its position. A key sequence has one element per key, in the order pressed.
+        /// The keys that trigger the binding, such as cmd+k, or cmd+[KeyK] for a key by its position. A key sequence has one element per key, in the order pressed. If block_type is set, this is one key in a different format. It is the character that the key types, such as G, ? or super+k, so G and g are different keys. It can also be a position, such as super+[KeyK].
         #[serde(default, deserialize_with = "crate::wire::null_as_default")]
         pub keys: Vec<String>,
         /// The name of the action to run.
@@ -696,6 +700,9 @@ pub mod keymap {
         /// The mode the binding belongs to, such as resize. The binding applies only while that mode is active. Left out for a binding outside every mode.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub mode: Option<String>,
+        /// The block type that the binding belongs to, such as com.superlogical.fs. The server matches the key and performs the action, so a client must not. If a block of this type has focus, send the key to the block as if it had no binding, and ignore the bindings that follow. Otherwise, go on to the next binding. Left out for all other bindings, and by older servers. Ignored in a request.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub block_type: Option<String>,
     }
     /// Appears at `client.keymap#input/defaults[]/removals[]`.
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, Default)]
@@ -787,7 +794,7 @@ pub mod keymap {
         pub generation: u64,
         /// The ID of the server process, as server.status reports it. A new value means the server restarted, so send your client.set_script scripts again.
         pub instance_id: String,
-        /// The SHA-256 of the configuration file and the modules it requires while it loads, in lowercase hexadecimal. Empty if there's no file or it couldn't be read.
+        /// Identifies the server's part of your keymap, as a SHA-256 in lowercase hexadecimal. It covers the configuration file, and the actions and default keys of the server's block types. If hash and instance_id are the same as before, a keymap you kept is current.
         pub hash: String,
     }
 }

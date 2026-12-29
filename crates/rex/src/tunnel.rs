@@ -83,22 +83,7 @@ impl Drop for Forward {
 }
 
 async fn new_tunnel<O: FlavorOptions>(client: &Client, session_id: &str, options: O, label: &str) -> Result<BlockRef> {
-    let created = client
-        .call(api::session::NewBlock {
-            session_id: session_id.to_owned(),
-            flavor: O::FLAVOR.to_owned(),
-            options: serde_json::to_value(&options).unwrap_or_default(),
-            label: Some(label.to_owned()),
-            idempotency_key: None,
-        })
-        .await?;
-    Ok(BlockRef::new(
-        session_id,
-        created.block_id.ok_or_else(|| crate::Error::Incomplete {
-            method: "session.new_block".into(),
-            detail: "no block_id in the result".into(),
-        })?,
-    ))
+    client.new_block(session_id, options).label(label).create().await
 }
 
 /// Listens on `listen` here and connects each connection to `target`, as seen from the server.

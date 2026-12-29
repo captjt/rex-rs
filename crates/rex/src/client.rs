@@ -533,10 +533,21 @@ impl Client {
 
     /// Calls a block's method, such as [`crate::api::terminal::Write`].
     pub async fn call_block<M: BlockMethod>(&self, block: &BlockRef, args: M) -> Result<M::Output> {
-        let args = serde_json::to_value(&args).map_err(|source| Error::Encode { method: M::NAME.into(), source })?;
+        self.call_block_named(block, M::NAME, &args).await
+    }
+
+    /// Calls a block method by its full name, for a method that several creators provide in the
+    /// same shape, such as `drop`, on a block whose creator is known only at run time.
+    pub(crate) async fn call_block_named<A: Serialize, O: serde::de::DeserializeOwned>(
+        &self,
+        block: &BlockRef,
+        method: &str,
+        args: &A,
+    ) -> Result<O> {
+        let args = serde_json::to_value(args).map_err(|source| Error::Encode { method: method.into(), source })?;
         let payload = json!({"session_id": block.session_id, "block_id": block.block_id, "args": args});
-        let resp = self.call_raw(M::NAME, payload).await?;
-        decode::<M::Output>(M::NAME, resp.payload)
+        let resp = self.call_raw(method, payload).await?;
+        decode::<O>(method, resp.payload)
     }
 
     /// Attaches to a session with `session.attach` and returns its view.

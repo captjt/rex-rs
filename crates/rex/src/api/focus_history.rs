@@ -9,7 +9,7 @@
     clippy::large_enum_variant
 )]
 //! Methods named `focus_history.*`.
-/// Step back through the focus changes the calling principal made.
+/// The former name of server.focus_history.reverse, which new code should call instead. Both do the same thing.
 ///
 /// Calls `focus_history.reverse`. The result is [`reverse::Output`].
 ///
@@ -40,21 +40,5 @@ impl crate::method::Method for Reverse {
 /// Types for [`super::Reverse`] (`focus_history.reverse`).
 pub mod reverse {
     /// The result.
-    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, Default)]
-    pub struct Output {
-        /// Whether the call moved focus. False means no place the request allows was left to go back to, and the other fields are left out.
-        pub reversed: bool,
-        /// Pass this as cursor in the next call to keep stepping back.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub cursor: Option<u64>,
-        /// The session that holds the block focus moved to. It may not be the session the client is showing.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub session_id: Option<String>,
-        /// The window that holds the block focus moved to. It is that session's active window.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub window_id: Option<String>,
-        /// The block focus moved to.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub block_id: Option<String>,
-    }
+    pub type Output = crate::api::types::FocusHistoryReverse;
 }

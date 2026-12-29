@@ -102,6 +102,13 @@ const SHARED_NAMES: &[(&str, &str)] = &[
     ("Api", "BlockApi"),
     ("Method", "BlockApiMethod"),
     ("View", "SessionView"),
+    ("Anonymous", "PolicyRule"),
+    ("At", "Cell"),
+    ("Item", "DropItem"),
+    ("Source", "AudioSource"),
+    ("Key", "ActionKey"),
+    ("Reverse", "FocusHistoryReverse"),
+    ("Guest", "PairingGuest"),
 ];
 
 /// Namespaces that core methods use. A block creator whose short name collides with one is an

@@ -47,16 +47,34 @@ async fn main() -> rex::Result<()> {
 `cargo run --example quickstart` runs a complete version against your local server and cleans up
 after itself.
 
+## Examples
+
+Each example creates its own session, runs against `REX_SERVER` or the default socket, and cleans
+up after itself:
+
+| Example | What it shows |
+| --- | --- |
+| [`quickstart`](https://github.com/captjt/rex-rs/blob/main/crates/rex/examples/quickstart.rs) | Connect, create a session, watch a terminal stream, run a command. |
+| [`terminal_input`](https://github.com/captjt/rex-rs/blob/main/crates/rex/examples/terminal_input.rs) | Atomic `Terminal::input` (`InputPart`), `submit`, `interrupt`, and driving non-terminal blocks with a terminal UI. |
+| [`file_browser`](https://github.com/captjt/rex-rs/blob/main/crates/rex/examples/file_browser.rs) | Drive `FileBrowser`: select, filter, show hidden files, rename, navigate folders, press keys, and list shortcuts. |
+| [`file_viewer`](https://github.com/captjt/rex-rs/blob/main/crates/rex/examples/file_viewer.rs) | Open files with `Client::open_items` and drive `Viewer`: switch views (including hex), toggle options, scroll, filter, and step into folders. |
+| [`drag_and_drop`](https://github.com/captjt/rex-rs/blob/main/crates/rex/examples/drag_and_drop.rs) | Drag from a file browser into a terminal (path and `copy_content` tar relay), inline `dnd::drop_text`, and >1 MiB `Terminal::paste`. |
+| [`plugin_blocks`](https://github.com/captjt/rex-rs/blob/main/crates/rex/examples/plugin_blocks.rs) | Discover creators, flavors, actions, default keys, plugins and hosts; create dynamic flavors (`new_block_flavor`, `Layout::options`); wait for availability; restart a local plugin. |
+| [`watch_blocks`](https://github.com/captjt/rex-rs/blob/main/crates/rex/examples/watch_blocks.rs) | Subscribe to 1.1 block and plugin events, decode typed block events, create an audio block, and step back with `server.focus_history.reverse`. |
+
 ## What's in it
 
 | Module | What it does |
 | --- | --- |
 | [`rex::api`](https://github.com/captjt/rex-rs/tree/main/crates/rex/src/api) | A typed params struct and result type for every method, block method, event, and flavor option the server describes. Generated from the server's own schema. |
 | `rex::Client` | The control connection: typed calls, raw calls, events with sequence numbers, reconnecting. |
+| `rex::blocks` | Create a block from a built-in or plugin flavor, on this server or one of its hosts; list block creators and restart local plugins; describe a block; wait out a block plugin that's down. |
 | `rex::layout` | Window layouts: trees of blocks and splits for `session.create`, `session.new_window`, `session.new_split` and `session.new_layer`. |
-| `rex::Terminal` | Drive one terminal: type, read the screen, wait for text, a line, quiet, or the program's exit. |
-| `rex::data` | Data connections: a terminal's output stream (with Rex's own messages split out) and byte streams. Streams resume after a dropped connection without losing or repeating bytes. |
-| `rex::files` | Download and upload single files through a terminal, or files and directories as tar archives through a filesystem block. |
+| `rex::Terminal` | Drive one terminal, or another block with a terminal interface, such as a file browser or a plugin's block: type, paste, and press keys in one write, read the screen, wait for text, a line, quiet, or the program's exit. |
+| `rex::data` | Data connections: the terminal stream (with Rex's own messages split out), which terminals, file viewers and file browsers serve, and byte streams. Streams resume after a dropped connection without losing or repeating bytes. |
+| `rex::files` | Download and upload single files through a terminal, or files and directories as tar archives through a filesystem block. Drive a file browser: move through folders, select, filter, rename and open items, and drag files out of it. |
+| `rex::open` | Open files and directories in the block that suits their type, and drive a file viewer: switch views, scroll, filter, navigate lists and folders, and toggle display options. |
+| `rex::dnd` | Drag and drop between blocks, or drop plain text: from a file browser into a terminal or a viewer, with paths on one machine and content streamed across machines. |
 | `rex::tunnel` | Forward TCP connections through the server in either direction. |
 | `rex::testing` | An in-process mock server for tests (feature `testing`). |
 

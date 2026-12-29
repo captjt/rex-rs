@@ -44,6 +44,9 @@ pub struct Connect {
     /// The subprotocol the data connection will use, such as rex.data.terminal.v1. If set, the ticket works only on a connection that uses it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub subprotocol: Option<String>,
+    /// The channel nonce the data connection will have, as a decimal number from 1 to 18446744073709551615. Leave it out and the server picks one. A server that passes the stream on to a client of its own sends that client's nonce.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub channel_nonce: Option<String>,
 }
 impl crate::method::Method for Connect {
     const NAME: &'static str = "data.connect";

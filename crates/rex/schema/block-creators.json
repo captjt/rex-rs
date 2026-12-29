@@ -1,11 +1,298 @@
 {
   "creators": [
     {
+      "name": "com.superlogical.audio",
+      "title": "Audio",
+      "description": "Audio that a client sends to or receives from this machine.",
+      "api": {
+        "events": {
+          "status_changed": {
+            "type": "object",
+            "properties": {
+              "flavor": {
+                "type": "string",
+                "description": "The block's flavor: microphone or speaker."
+              },
+              "ready": {
+                "type": "boolean",
+                "description": "Whether audio sent now reaches the device."
+              },
+              "backend": {
+                "type": "string",
+                "description": "What plays the audio: coreaudio_driver, pipe_source, or none. Ignore a value you don't know."
+              },
+              "device": {
+                "type": "string",
+                "description": "The device's name as programs on the machine see it. Left out when there is none."
+              },
+              "listening": {
+                "type": "boolean",
+                "description": "Whether a program on the machine is recording from the device right now."
+              },
+              "playing": {
+                "type": "boolean",
+                "description": "Whether a program on the machine is playing audio into the device right now. Left out when false, and always for a microphone."
+              },
+              "source": {
+                "type": [
+                  "null",
+                  "object"
+                ],
+                "properties": {
+                  "client_id": {
+                    "type": "string",
+                    "description": "The client that owns the block."
+                  },
+                  "streaming": {
+                    "type": "boolean",
+                    "description": "Whether the owner's stream is open."
+                  }
+                },
+                "description": "The block's owner: whose audio a microphone plays, or who hears a speaker. Left out when the block has no owner.",
+                "required": [
+                  "client_id",
+                  "streaming"
+                ],
+                "additionalProperties": false
+              },
+              "problems": {
+                "type": [
+                  "null",
+                  "array"
+                ],
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "description": "The problem, such as driver_not_installed. Ignore a code you don't know and show the message."
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "A sentence for the person that says how to fix it."
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                },
+                "description": "What keeps ready false. Show the message of a code you don't know."
+              }
+            },
+            "required": [
+              "flavor",
+              "ready",
+              "backend",
+              "listening"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "methods": {
+          "status": {
+            "description": "Return whether the device is ready, whether a program is using it, and who owns the block.",
+            "input_schema": {
+              "type": "object",
+              "additionalProperties": false
+            },
+            "output_schema": {
+              "type": "object",
+              "properties": {
+                "flavor": {
+                  "type": "string",
+                  "description": "The block's flavor: microphone or speaker."
+                },
+                "ready": {
+                  "type": "boolean",
+                  "description": "Whether audio sent now reaches the device."
+                },
+                "backend": {
+                  "type": "string",
+                  "description": "What plays the audio: coreaudio_driver, pipe_source, or none. Ignore a value you don't know."
+                },
+                "device": {
+                  "type": "string",
+                  "description": "The device's name as programs on the machine see it. Left out when there is none."
+                },
+                "listening": {
+                  "type": "boolean",
+                  "description": "Whether a program on the machine is recording from the device right now."
+                },
+                "playing": {
+                  "type": "boolean",
+                  "description": "Whether a program on the machine is playing audio into the device right now. Left out when false, and always for a microphone."
+                },
+                "source": {
+                  "type": [
+                    "null",
+                    "object"
+                  ],
+                  "properties": {
+                    "client_id": {
+                      "type": "string",
+                      "description": "The client that owns the block."
+                    },
+                    "streaming": {
+                      "type": "boolean",
+                      "description": "Whether the owner's stream is open."
+                    }
+                  },
+                  "description": "The block's owner: whose audio a microphone plays, or who hears a speaker. Left out when the block has no owner.",
+                  "required": [
+                    "client_id",
+                    "streaming"
+                  ],
+                  "additionalProperties": false
+                },
+                "problems": {
+                  "type": [
+                    "null",
+                    "array"
+                  ],
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "code": {
+                        "type": "string",
+                        "description": "The problem, such as driver_not_installed. Ignore a code you don't know and show the message."
+                      },
+                      "message": {
+                        "type": "string",
+                        "description": "A sentence for the person that says how to fix it."
+                      }
+                    },
+                    "required": [
+                      "code",
+                      "message"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "description": "What keeps ready false. Show the message of a code you don't know."
+                }
+              },
+              "required": [
+                "flavor",
+                "ready",
+                "backend",
+                "listening"
+              ],
+              "additionalProperties": false
+            }
+          }
+        }
+      },
+      "flavors": [
+        {
+          "name": "microphone",
+          "flavor": "com.superlogical.audio.microphone",
+          "title": "Microphone",
+          "description": "Plays the owner's audio into Rex Microphone, a microphone of this machine.",
+          "options_schema": {
+            "type": "object",
+            "additionalProperties": false
+          }
+        },
+        {
+          "name": "speaker",
+          "flavor": "com.superlogical.audio.speaker",
+          "title": "Speaker",
+          "description": "Sends what programs play into Rex Speaker, a speaker of this machine, to the owner.",
+          "options_schema": {
+            "type": "object",
+            "additionalProperties": false
+          }
+        }
+      ]
+    },
+    {
       "name": "com.superlogical.fs",
       "title": "Files",
-      "description": "Copies files and directories between this machine and a client.",
+      "description": "Copies files and directories between this machine and a client, and browses its directories.",
       "api": {
         "methods": {
+          "cancel_read": {
+            "description": "Stop loading a folder, and stay in the folder on the screen. The call fails with the error code conflict if no folder is loading. It works only on blocks of the browser flavor. Other blocks answer not_supported.",
+            "input_schema": {
+              "type": "object",
+              "additionalProperties": false
+            },
+            "output_schema": {
+              "type": "object",
+              "additionalProperties": false
+            },
+            "action": {
+              "title": "Stop Loading",
+              "description": "Stop loading a folder that takes too long."
+            }
+          },
+          "clear_filter": {
+            "description": "Remove the filter and show the whole list. The call fails with the error code conflict if the list has no filter. It works only on blocks of the browser flavor. Other blocks answer not_supported.",
+            "input_schema": {
+              "type": "object",
+              "additionalProperties": false
+            },
+            "output_schema": {
+              "type": "object",
+              "additionalProperties": false
+            },
+            "action": {
+              "title": "Clear Filter",
+              "description": "Show the whole list again."
+            }
+          },
+          "close": {
+            "description": "Close the file browser. It works only on blocks of the browser flavor. Other blocks answer not_supported.",
+            "input_schema": {
+              "type": "object",
+              "additionalProperties": false
+            },
+            "output_schema": {
+              "type": "object",
+              "additionalProperties": false
+            },
+            "action": {
+              "title": "Close File Browser",
+              "description": "Close the file browser."
+            }
+          },
+          "copy_folder_path": {
+            "description": "Copy the path of the folder on the screen to the clipboard of the person using the browser. It works only on blocks of the browser flavor. Other blocks answer not_supported.",
+            "input_schema": {
+              "type": "object",
+              "additionalProperties": false
+            },
+            "output_schema": {
+              "type": "object",
+              "additionalProperties": false
+            },
+            "action": {
+              "title": "Copy Folder Path",
+              "description": "Copy the path of this folder to the clipboard."
+            }
+          },
+          "copy_path": {
+            "description": "Copy the path of a file or folder to the clipboard of the person using the browser. The path does not have to exist. It works only on blocks of the browser flavor. Other blocks answer not_supported.",
+            "input_schema": {
+              "type": "object",
+              "properties": {
+                "path": {
+                  "type": "string",
+                  "description": "The file or folder to use: an absolute path, a path that starts with ~ for the home directory, or a path relative to the folder on the screen. Defaults to the selected item."
+                }
+              },
+              "additionalProperties": false
+            },
+            "output_schema": {
+              "type": "object",
+              "additionalProperties": false
+            },
+            "action": {
+              "title": "Copy Path",
+              "description": "Copy the path of the selected item to the clipboard."
+            }
+          },
           "download_begin": {
             "description": "Find files and directories to send to the client as a tar, and return the ticket for the rex.data.bytes.v1 stream that carries it. The block writes the tar and ends its output; the stream ends with ok once all of it is sent.",
             "input_schema": {
@@ -72,6 +359,603 @@
               "additionalProperties": false
             }
           },
+          "drag": {
+            "description": "Returns what can be dragged from the cell at, for a client that is starting a drag. No items means there is nothing to drag there. Call it only on a block whose flavor sets drag.",
+            "input_schema": {
+              "type": "object",
+              "properties": {
+                "at": {
+                  "type": "object",
+                  "properties": {
+                    "x": {
+                      "type": "integer",
+                      "description": "The column, counting from 0 at the block's left edge."
+                    },
+                    "y": {
+                      "type": "integer",
+                      "description": "The row, counting from 0 at the block's top edge."
+                    }
+                  },
+                  "description": "The cell where the drag starts, counted as in a mouse event.",
+                  "required": [
+                    "x",
+                    "y"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "additionalProperties": false
+            },
+            "output_schema": {
+              "type": "object",
+              "properties": {
+                "items": {
+                  "type": [
+                    "null",
+                    "array"
+                  ],
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "description": "What the item is: file, directory or data. Treat any other value as data."
+                      },
+                      "name": {
+                        "type": "string",
+                        "description": "A single file name, such as report.pdf, never a path. Left out for data with no name."
+                      },
+                      "mime": {
+                        "type": "string",
+                        "description": "The media type without parameters, such as application/pdf. For a file it is usually guessed from the name. Left out when it is not known."
+                      },
+                      "size": {
+                        "type": [
+                          "null",
+                          "integer"
+                        ],
+                        "description": "The size in bytes. Left out when it is not known, as for a folder. An empty file has a size of 0."
+                      },
+                      "path": {
+                        "type": "string",
+                        "description": "The absolute path of the item on the machine that holds it: the source block's machine, or the client's own for an item from the client. Send it to a target only when the target block has the same host_id as that machine. Even then it is only a hint."
+                      },
+                      "data": {
+                        "type": "string",
+                        "description": "Small content such as text, base64 encoded. At most 64 KiB in total for all the items of one drag.",
+                        "contentEncoding": "base64"
+                      },
+                      "ref": {
+                        "type": "string",
+                        "description": "A data ref on the source block that serves the item's content. Never forward it to the target."
+                      }
+                    },
+                    "required": [
+                      "kind"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "description": "The things that can be dragged from the cell. Left out when there is nothing to drag there. That is not an error."
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "drop": {
+            "description": "Tells the block that items were dropped on the cell at. Leave at out for a drop with no position, such as a paste. The output is empty when the block needs nothing more. An error with the code refused means the block declined the items, and its message says why. Call it only on a block whose flavor lists drop.",
+            "input_schema": {
+              "type": "object",
+              "properties": {
+                "at": {
+                  "type": [
+                    "null",
+                    "object"
+                  ],
+                  "properties": {
+                    "x": {
+                      "type": "integer",
+                      "description": "The column, counting from 0 at the block's left edge."
+                    },
+                    "y": {
+                      "type": "integer",
+                      "description": "The row, counting from 0 at the block's top edge."
+                    }
+                  },
+                  "description": "The cell the items were dropped on, counted as in a mouse event. Left out when the drop has no position, as for a paste or a picked attachment. A drop with no position is not a drop on the top left cell.",
+                  "required": [
+                    "x",
+                    "y"
+                  ],
+                  "additionalProperties": false
+                },
+                "items": {
+                  "type": [
+                    "null",
+                    "array"
+                  ],
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "description": "What the item is: file, directory or data. Treat any other value as data."
+                      },
+                      "name": {
+                        "type": "string",
+                        "description": "A single file name, such as report.pdf, never a path. Left out for data with no name."
+                      },
+                      "mime": {
+                        "type": "string",
+                        "description": "The media type without parameters, such as application/pdf. For a file it is usually guessed from the name. Left out when it is not known."
+                      },
+                      "size": {
+                        "type": [
+                          "null",
+                          "integer"
+                        ],
+                        "description": "The size in bytes. Left out when it is not known, as for a folder. An empty file has a size of 0."
+                      },
+                      "path": {
+                        "type": "string",
+                        "description": "The absolute path of the item on the machine that holds it: the source block's machine, or the client's own for an item from the client. Send it to a target only when the target block has the same host_id as that machine. Even then it is only a hint."
+                      },
+                      "data": {
+                        "type": "string",
+                        "description": "Small content such as text, base64 encoded. At most 64 KiB in total for all the items of one drag.",
+                        "contentEncoding": "base64"
+                      },
+                      "ref": {
+                        "type": "string",
+                        "description": "A data ref on the source block that serves the item's content. Never forward it to the target."
+                      }
+                    },
+                    "required": [
+                      "kind"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "description": "The dropped items, from a source block's drag output or from the client's own machine. Include path only when the target block has the same host_id as the machine that holds the item. Never include ref."
+                }
+              },
+              "additionalProperties": false
+            },
+            "output_schema": {
+              "type": "object",
+              "properties": {
+                "send": {
+                  "type": [
+                    "null",
+                    "array"
+                  ],
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "item": {
+                        "type": "integer",
+                        "description": "The index of the item in the drop input's items."
+                      },
+                      "ref": {
+                        "type": "string",
+                        "description": "The data ref on the target block to send the item's content to."
+                      }
+                    },
+                    "required": [
+                      "item",
+                      "ref"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "description": "The items whose content the target wants, each with the data ref to send it to. Left out when the target needs nothing more."
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "enter_folder": {
+            "description": "Show a folder in the browser. Unlike open_entry, this never opens a file. The call returns before the browser has read the folder. It works only on blocks of the browser flavor. Other blocks answer not_supported.",
+            "input_schema": {
+              "type": "object",
+              "properties": {
+                "path": {
+                  "type": "string",
+                  "description": "The file or folder to use: an absolute path, a path that starts with ~ for the home directory, or a path relative to the folder on the screen. Defaults to the selected item."
+                }
+              },
+              "additionalProperties": false
+            },
+            "output_schema": {
+              "type": "object",
+              "additionalProperties": false
+            },
+            "action": {
+              "title": "Enter Folder",
+              "description": "Show the selected folder."
+            }
+          },
+          "filter": {
+            "description": "Show only the items whose names contain the given text. The filter stays until clear_filter is called or the browser shows another folder. The call fails with the error code conflict while another folder is loading, or if the folder on the screen could not be read. It works only on blocks of the browser flavor. Other blocks answer not_supported.",
+            "input_schema": {
+              "type": "object",
+              "properties": {
+                "text": {
+                  "type": "string",
+                  "description": "The text that a name must contain to stay in the list. Case does not matter. To show every name again, call clear_filter."
+                }
+              },
+              "required": [
+                "text"
+              ],
+              "additionalProperties": false
+            },
+            "output_schema": {
+              "type": "object",
+              "additionalProperties": false
+            },
+            "action": {
+              "title": "Filter This Folder",
+              "description": "Show only the items whose names contain some text."
+            }
+          },
+          "go_home": {
+            "description": "Show the home folder. The call returns before the browser has read the folder. It works only on blocks of the browser flavor. Other blocks answer not_supported.",
+            "input_schema": {
+              "type": "object",
+              "additionalProperties": false
+            },
+            "output_schema": {
+              "type": "object",
+              "additionalProperties": false
+            },
+            "action": {
+              "title": "Go to Home Folder",
+              "description": "Show the home folder."
+            }
+          },
+          "go_parent": {
+            "description": "Show the parent of the folder on the screen. The call returns before the browser has read the folder. It works only on blocks of the browser flavor. Other blocks answer not_supported.",
+            "input_schema": {
+              "type": "object",
+              "additionalProperties": false
+            },
+            "output_schema": {
+              "type": "object",
+              "additionalProperties": false
+            },
+            "action": {
+              "title": "Go to Parent Folder",
+              "description": "Show the parent of this folder."
+            }
+          },
+          "go_to": {
+            "description": "Show a folder. The call returns before the browser has read the folder. If the path is not a folder, the browser stays where it is and shows a message. It works only on blocks of the browser flavor. Other blocks answer not_supported.",
+            "input_schema": {
+              "type": "object",
+              "properties": {
+                "path": {
+                  "type": "string",
+                  "description": "The folder to show: an absolute path, a path that starts with ~ for the home directory, or a path relative to the folder on the screen."
+                }
+              },
+              "required": [
+                "path"
+              ],
+              "additionalProperties": false
+            },
+            "output_schema": {
+              "type": "object",
+              "additionalProperties": false
+            },
+            "action": {
+              "title": "Go to Folder",
+              "description": "Show a folder."
+            }
+          },
+          "open_entry": {
+            "description": "Open a file or folder, as the Enter key does. A folder is shown in the browser. A file is opened in another block. A device, socket or pipe cannot be opened, so its path is copied to the clipboard instead. The call returns before the folder or file has opened. If that fails, the browser shows a message. Only one file can open at a time, so a call can fail with the error code conflict. It works only on blocks of the browser flavor. Other blocks answer not_supported.",
+            "input_schema": {
+              "type": "object",
+              "properties": {
+                "path": {
+                  "type": "string",
+                  "description": "The file or folder to use: an absolute path, a path that starts with ~ for the home directory, or a path relative to the folder on the screen. Defaults to the selected item."
+                }
+              },
+              "additionalProperties": false
+            },
+            "output_schema": {
+              "type": "object",
+              "additionalProperties": false
+            },
+            "action": {
+              "title": "Open",
+              "description": "Enter a folder, or open a file in another block."
+            }
+          },
+          "page_down": {
+            "description": "Move the selection down one page. It works only on blocks of the browser flavor. Other blocks answer not_supported.",
+            "input_schema": {
+              "type": "object",
+              "additionalProperties": false
+            },
+            "output_schema": {
+              "type": "object",
+              "additionalProperties": false
+            },
+            "action": {
+              "title": "Page Down",
+              "description": "Move the selection down one page.",
+              "repeats": true
+            }
+          },
+          "page_up": {
+            "description": "Move the selection up one page. It works only on blocks of the browser flavor. Other blocks answer not_supported.",
+            "input_schema": {
+              "type": "object",
+              "additionalProperties": false
+            },
+            "output_schema": {
+              "type": "object",
+              "additionalProperties": false
+            },
+            "action": {
+              "title": "Page Up",
+              "description": "Move the selection up one page.",
+              "repeats": true
+            }
+          },
+          "reload": {
+            "description": "Read the folder on the screen again. The call returns before the browser has read the folder. It works only on blocks of the browser flavor. Other blocks answer not_supported.",
+            "input_schema": {
+              "type": "object",
+              "additionalProperties": false
+            },
+            "output_schema": {
+              "type": "object",
+              "additionalProperties": false
+            },
+            "action": {
+              "title": "Refresh Folder",
+              "description": "Read this folder again."
+            }
+          },
+          "rename": {
+            "description": "Rename a file, folder or link. This never replaces another item. The call returns before the rename has finished, and the browser then shows whether it worked. The call fails with the error code conflict if too many earlier renames are still waiting for the disk. It works only on blocks of the browser flavor. Other blocks answer not_supported.",
+            "input_schema": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "description": "The new name. This is a name and not a path, so it cannot move the item to another folder."
+                },
+                "path": {
+                  "type": "string",
+                  "description": "The file or folder to rename: an absolute path, a path that starts with ~ for the home directory, or a path relative to the folder on the screen. Defaults to the selected item."
+                }
+              },
+              "required": [
+                "name"
+              ],
+              "additionalProperties": false
+            },
+            "output_schema": {
+              "type": "object",
+              "additionalProperties": false
+            },
+            "action": {
+              "title": "Rename",
+              "description": "Rename the selected item."
+            }
+          },
+          "select_first": {
+            "description": "Select the first item in the list. It works only on blocks of the browser flavor. Other blocks answer not_supported.",
+            "input_schema": {
+              "type": "object",
+              "additionalProperties": false
+            },
+            "output_schema": {
+              "type": "object",
+              "additionalProperties": false
+            },
+            "action": {
+              "title": "Select First Item",
+              "description": "Select the first item in the list."
+            }
+          },
+          "select_last": {
+            "description": "Select the last item in the list. It works only on blocks of the browser flavor. Other blocks answer not_supported.",
+            "input_schema": {
+              "type": "object",
+              "additionalProperties": false
+            },
+            "output_schema": {
+              "type": "object",
+              "additionalProperties": false
+            },
+            "action": {
+              "title": "Select Last Item",
+              "description": "Select the last item in the list."
+            }
+          },
+          "select_next": {
+            "description": "Select the next item in the list. It works only on blocks of the browser flavor. Other blocks answer not_supported.",
+            "input_schema": {
+              "type": "object",
+              "additionalProperties": false
+            },
+            "output_schema": {
+              "type": "object",
+              "additionalProperties": false
+            },
+            "action": {
+              "title": "Select Next Item",
+              "description": "Select the next item in the list.",
+              "repeats": true
+            }
+          },
+          "select_previous": {
+            "description": "Select the previous item in the list. It works only on blocks of the browser flavor. Other blocks answer not_supported.",
+            "input_schema": {
+              "type": "object",
+              "additionalProperties": false
+            },
+            "output_schema": {
+              "type": "object",
+              "additionalProperties": false
+            },
+            "action": {
+              "title": "Select Previous Item",
+              "description": "Select the previous item in the list.",
+              "repeats": true
+            }
+          },
+          "selected": {
+            "description": "Return the file, folder or link that is selected in a file browser, with its path, type, size and modification time. The call never downloads a file from cloud storage. It works only on blocks of the browser flavor. Other blocks answer not_supported.",
+            "input_schema": {
+              "type": "object",
+              "additionalProperties": false
+            },
+            "output_schema": {
+              "type": "object",
+              "properties": {
+                "items": {
+                  "type": [
+                    "null",
+                    "array"
+                  ],
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "description": "What the entry is: file, directory, link or other. A device, socket or pipe is other. Treat any other value as other."
+                      },
+                      "name": {
+                        "type": "string",
+                        "description": "The entry's file name, such as report.pdf."
+                      },
+                      "path": {
+                        "type": "string",
+                        "description": "The entry's absolute path on the machine where the block is running. For a link, this is the path of the link itself."
+                      },
+                      "mime": {
+                        "type": "string",
+                        "description": "The media type without parameters, such as application/pdf. A folder has inode/directory. The type comes from the file's name and first bytes, or from the name alone if the file cannot be read or is only in cloud storage. For a link, this is the type of the file or folder it leads to. Left out for kind other, and when it is not known."
+                      },
+                      "size": {
+                        "type": [
+                          "null",
+                          "integer"
+                        ],
+                        "description": "The size of the file in bytes. For a link, the size of the file it leads to. Left out for a folder and when it is not known. An empty file has a size of 0."
+                      },
+                      "modified_at": {
+                        "type": "string",
+                        "description": "When the entry last changed. For a link, when the file or folder it leads to last changed. Left out when it is not known."
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "name",
+                      "path"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "description": "The selected entry. Left out when nothing is selected. It holds at most one entry, but a later version may return several."
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "shortcuts": {
+            "description": "List what a person can do in the block now, and the keys for it.",
+            "input_schema": {
+              "type": "object",
+              "additionalProperties": false
+            },
+            "output_schema": {
+              "type": "object",
+              "properties": {
+                "actions": {
+                  "type": [
+                    "null",
+                    "array"
+                  ],
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "method": {
+                        "type": "string",
+                        "description": "The method that performs the action."
+                      },
+                      "args": {
+                        "type": "object",
+                        "description": "The arguments to call the method with. Left out if the action supplies none, even if the method requires some."
+                      },
+                      "title": {
+                        "type": "string",
+                        "description": "What the action does, in a few words."
+                      },
+                      "description": {
+                        "type": "string",
+                        "description": "What the action does, in more detail."
+                      },
+                      "category": {
+                        "type": "string",
+                        "description": "A heading that groups related actions."
+                      },
+                      "keys": {
+                        "type": [
+                          "null",
+                          "array"
+                        ],
+                        "items": {
+                          "type": "string"
+                        },
+                        "description": "The keys that perform the action now, such as r or ctrl+c."
+                      },
+                      "checked": {
+                        "type": "boolean",
+                        "description": "True if the action turns something on or off, and it is on now."
+                      },
+                      "disabled_reason": {
+                        "type": "string",
+                        "description": "Why the action cannot run now. Left out if it can run."
+                      }
+                    },
+                    "required": [
+                      "method",
+                      "title"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "description": "What a person can do in the block now. An action can be listed more than once, with different arguments."
+                }
+              },
+              "required": [
+                "actions"
+              ],
+              "additionalProperties": false
+            },
+            "action": {
+              "title": "Keyboard Shortcuts",
+              "description": "List what a person can do in the block now, and the keys for it."
+            }
+          },
+          "toggle_hidden": {
+            "description": "Show the items whose names start with a dot, or hide them if they are shown. It works only on blocks of the browser flavor. Other blocks answer not_supported.",
+            "input_schema": {
+              "type": "object",
+              "additionalProperties": false
+            },
+            "output_schema": {
+              "type": "object",
+              "additionalProperties": false
+            },
+            "action": {
+              "title": "Toggle Hidden Files",
+              "description": "Show or hide items whose names start with a dot."
+            }
+          },
           "upload_begin": {
             "description": "Prepare to receive files and directories from the client as a tar, and return the ticket for the rex.data.bytes.v1 stream that carries it. The client writes the tar and ends its input; the stream ends with ok once every file is in place.",
             "input_schema": {
@@ -132,14 +1016,175 @@
               "additionalProperties": false
             }
           }
-        }
+        },
+        "keys": [
+          {
+            "key": "enter",
+            "action": "open_entry",
+            "title": "Open"
+          },
+          {
+            "key": "l",
+            "action": "enter_folder",
+            "title": "Enter Folder"
+          },
+          {
+            "key": "right",
+            "action": "enter_folder",
+            "title": "Enter Folder"
+          },
+          {
+            "key": "esc",
+            "action": "cancel_read",
+            "title": "Stop Loading"
+          },
+          {
+            "key": "esc",
+            "action": "clear_filter",
+            "title": "Clear Filter"
+          },
+          {
+            "key": "h",
+            "action": "go_parent",
+            "title": "Go to Parent Folder"
+          },
+          {
+            "key": "left",
+            "action": "go_parent",
+            "title": "Go to Parent Folder"
+          },
+          {
+            "key": "backspace",
+            "action": "go_parent",
+            "title": "Go to Parent Folder"
+          },
+          {
+            "key": "~",
+            "action": "go_home",
+            "title": "Go to Home Folder"
+          },
+          {
+            "key": "j",
+            "action": "select_next",
+            "title": "Select Next Item"
+          },
+          {
+            "key": "down",
+            "action": "select_next",
+            "title": "Select Next Item"
+          },
+          {
+            "key": "k",
+            "action": "select_previous",
+            "title": "Select Previous Item"
+          },
+          {
+            "key": "up",
+            "action": "select_previous",
+            "title": "Select Previous Item"
+          },
+          {
+            "key": "pgdown",
+            "action": "page_down",
+            "title": "Page Down"
+          },
+          {
+            "key": "pgup",
+            "action": "page_up",
+            "title": "Page Up"
+          },
+          {
+            "key": "g",
+            "action": "select_first",
+            "title": "Select First Item"
+          },
+          {
+            "key": "home",
+            "action": "select_first",
+            "title": "Select First Item"
+          },
+          {
+            "key": "G",
+            "action": "select_last",
+            "title": "Select Last Item"
+          },
+          {
+            "key": "end",
+            "action": "select_last",
+            "title": "Select Last Item"
+          },
+          {
+            "key": "/",
+            "action": "filter",
+            "title": "Filter This Folder"
+          },
+          {
+            "key": "y",
+            "action": "copy_path",
+            "title": "Copy Path"
+          },
+          {
+            "key": "Y",
+            "action": "copy_folder_path",
+            "title": "Copy Folder Path"
+          },
+          {
+            "key": ".",
+            "action": "toggle_hidden",
+            "title": "Toggle Hidden Files"
+          },
+          {
+            "key": "R",
+            "action": "reload",
+            "title": "Refresh Folder"
+          },
+          {
+            "key": "r",
+            "action": "rename",
+            "title": "Rename"
+          },
+          {
+            "key": "q",
+            "action": "close",
+            "title": "Close File Browser"
+          },
+          {
+            "key": "?",
+            "action": "shortcuts",
+            "title": "Keyboard Shortcuts"
+          }
+        ]
       },
       "flavors": [
+        {
+          "name": "browser",
+          "flavor": "com.superlogical.fs.browser",
+          "title": "File browser",
+          "description": "Shows the directories of the machine where the block is running, one at a time, and moves through them with the keyboard. It opens files in other blocks, copies paths to the clipboard, and takes the same file copies as the fs flavor, with relative paths in the directory on the screen. Files and folders can be dragged out of it, and files and folders dropped on it are copied into the directory on the screen.",
+          "options_schema": {
+            "type": "object",
+            "properties": {
+              "working_dir": {
+                "type": "string",
+                "description": "The directory that relative paths in requests are resolved against: an absolute path, or one starting with ~ for the home directory. On Windows, /C:/x means C:\\x, so the path from a file:///C:/x URL can be sent unchanged. It must exist. It does not limit which files the block can reach. Defaults to the home directory."
+              }
+            },
+            "additionalProperties": false
+          },
+          "ui": [
+            "terminal"
+          ],
+          "drag": true,
+          "drop": [
+            "file",
+            "directory"
+          ]
+        },
         {
           "name": "fs",
           "flavor": "com.superlogical.fs.fs",
           "title": "Filesystem",
-          "description": "Acts as an interface to the filesystem where the block is running",
+          "description": "Copies files and directories between the machine where the block is running and a client. It has no view.",
           "options_schema": {
             "type": "object",
             "properties": {
@@ -621,7 +1666,7 @@
                     },
                     "untrusted_reason": {
                       "type": "string",
-                      "description": "Why Rex doesn't trust the record. 'wrapped': its process runs under a program, such as bwrap, that running the command alone would leave out. 'no_rule': no trust rule names the command. 'program_differs': its process isn't the program the command starts. 'flag_not_listed': its process was started with a flag the rule doesn't list. 'flag_value': a flag's values don't fit the rule. 'word_excepted': its process was started with a subcommand, such as run in crush run, that the rule lists in except because it means there is no interactive session. 'flags_differ': the command goes on after the part the rule names, and the rule allows nothing there. 'extra_argument': a detected program's command line has an argument that the rule doesn't name. 'dir_not_allowed': the command would start outside the directories the rule allows. 'launch_unreadable': the server couldn't read its process's command line. 'config_incomplete': init.lua failed before it finished loading, so nothing is trusted. Treat a value you don't know as not trusted, for a reason you can't name. Left out when there is no reason to give."
+                      "description": "Why Rex doesn't trust the record. 'wrapped': its process runs under a program, such as bwrap, that running the command alone would leave out. 'no_rule': no trust rule names the command. 'program_differs': its process isn't the program the command starts, or the command starts with a path that ends in the program's name but leads to a file other than the one its process runs. 'program_not_found': no absolute entry of the PATH its process was started with holds the command's program, or that PATH couldn't be read and the process the shell started isn't named after the program. 'program_in_dir': every file that PATH finds for the program lies inside the directory the command starts in, and none of them is the running program. 'flag_not_listed': its process was started with a flag the rule doesn't list. 'flag_value': a flag's values don't fit the rule. 'word_excepted': its process was started with a subcommand, such as run in crush run, that the rule lists in except because it means there is no interactive session. 'flags_differ': the command goes on after the part the rule names, and the rule allows nothing there. 'extra_argument': a detected program's command line has an argument that the rule doesn't name. 'dir_not_allowed': the command would start outside the directories the rule allows. 'launch_unreadable': the server couldn't read its process's command line. 'config_incomplete': init.lua failed before it finished loading, so nothing is trusted. Treat a value you don't know as not trusted, for a reason you can't name. Left out when there is no reason to give."
                     }
                   },
                   "required": [
@@ -1083,6 +2128,12 @@
               "type": "object",
               "additionalProperties": false
             },
+            "action": {
+              "title": "Clear Terminal",
+              "description": "Clear the screen and scrollback, keeping the current line.",
+              "category": "Pane",
+              "keywords": "terminal clear screen scrollback erase cmd+k ctrl+l"
+            },
             "actions": [
               {
                 "name": "clear",
@@ -1215,14 +2266,210 @@
               "additionalProperties": false
             }
           },
+          "drop": {
+            "description": "Tells the block that items were dropped on the cell at. Leave at out for a drop with no position, such as a paste. The output is empty when the block needs nothing more. An error with the code refused means the block declined the items, and its message says why. Call it only on a block whose flavor lists drop.",
+            "input_schema": {
+              "type": "object",
+              "properties": {
+                "at": {
+                  "type": [
+                    "null",
+                    "object"
+                  ],
+                  "properties": {
+                    "x": {
+                      "type": "integer",
+                      "description": "The column, counting from 0 at the block's left edge."
+                    },
+                    "y": {
+                      "type": "integer",
+                      "description": "The row, counting from 0 at the block's top edge."
+                    }
+                  },
+                  "description": "The cell the items were dropped on, counted as in a mouse event. Left out when the drop has no position, as for a paste or a picked attachment. A drop with no position is not a drop on the top left cell.",
+                  "required": [
+                    "x",
+                    "y"
+                  ],
+                  "additionalProperties": false
+                },
+                "items": {
+                  "type": [
+                    "null",
+                    "array"
+                  ],
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "description": "What the item is: file, directory or data. Treat any other value as data."
+                      },
+                      "name": {
+                        "type": "string",
+                        "description": "A single file name, such as report.pdf, never a path. Left out for data with no name."
+                      },
+                      "mime": {
+                        "type": "string",
+                        "description": "The media type without parameters, such as application/pdf. For a file it is usually guessed from the name. Left out when it is not known."
+                      },
+                      "size": {
+                        "type": [
+                          "null",
+                          "integer"
+                        ],
+                        "description": "The size in bytes. Left out when it is not known, as for a folder. An empty file has a size of 0."
+                      },
+                      "path": {
+                        "type": "string",
+                        "description": "The absolute path of the item on the machine that holds it: the source block's machine, or the client's own for an item from the client. Send it to a target only when the target block has the same host_id as that machine. Even then it is only a hint."
+                      },
+                      "data": {
+                        "type": "string",
+                        "description": "Small content such as text, base64 encoded. At most 64 KiB in total for all the items of one drag.",
+                        "contentEncoding": "base64"
+                      },
+                      "ref": {
+                        "type": "string",
+                        "description": "A data ref on the source block that serves the item's content. Never forward it to the target."
+                      }
+                    },
+                    "required": [
+                      "kind"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "description": "The dropped items, from a source block's drag output or from the client's own machine. Include path only when the target block has the same host_id as the machine that holds the item. Never include ref."
+                }
+              },
+              "additionalProperties": false
+            },
+            "output_schema": {
+              "type": "object",
+              "properties": {
+                "send": {
+                  "type": [
+                    "null",
+                    "array"
+                  ],
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "item": {
+                        "type": "integer",
+                        "description": "The index of the item in the drop input's items."
+                      },
+                      "ref": {
+                        "type": "string",
+                        "description": "The data ref on the target block to send the item's content to."
+                      }
+                    },
+                    "required": [
+                      "item",
+                      "ref"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "description": "The items whose content the target wants, each with the data ref to send it to. Left out when the target needs nothing more."
+                }
+              },
+              "additionalProperties": false
+            }
+          },
           "format": {
-            "description": "Get the screen and scrollback as plain text, HTML, or escape sequences.",
+            "description": "Get the screen and scrollback as plain text, HTML, or escape sequences. To get only part of the terminal, set area. Its from and to are each 'cursor' or a point such as {\"tag\": \"active\", \"x\": 0, \"y\": 0}. The tag 'active' counts rows from the top of the live screen, 'screen' counts from the top of the scrollback, and 'history' covers only the scrollback. While a full-screen program runs, 'active' and 'screen' both mean the program's screen. Examples: {\"area\": {\"from\": {\"tag\": \"active\", \"x\": 0, \"y\": 0}}} returns only the live screen. {\"area\": {\"to\": \"cursor\"}, \"trim\": true, \"unwrap\": true} returns everything up to the cursor. {\"area\": {\"from\": {\"tag\": \"active\", \"x\": 0, \"y\": 0}, \"to\": {\"tag\": \"active\", \"x\": 39, \"y\": 23}, \"rectangle\": true}} returns the left 40 columns of the live screen.",
             "input_schema": {
               "type": "object",
               "properties": {
                 "format": {
                   "type": "string",
                   "description": "The format to return: 'text' for plain text, 'html' for HTML with inline styles, or 'vt' for escape sequences that redraw the screen with its colors and styles. Defaults to 'text'."
+                },
+                "area": {
+                  "type": [
+                    "null",
+                    "object"
+                  ],
+                  "properties": {
+                    "from": {
+                      "type": [
+                        "null",
+                        "string",
+                        "object"
+                      ],
+                      "description": "The first cell, either 'cursor' or a point such as {\"tag\": \"active\", \"x\": 0, \"y\": 0}. If left out, the area starts at the first cell of the scrollback.",
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "description": "A cell of the terminal. Either the string 'cursor', which is the cell the cursor is on, or an object such as {\"tag\": \"active\", \"x\": 0, \"y\": 0}."
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "tag": {
+                              "type": "string",
+                              "description": "Where x and y count from. 'active' counts from the top left of the live screen. 'screen' counts from the first row of the scrollback and continues through the live screen. 'history' counts from the first row of the scrollback and ends at the last row above the live screen. While a full-screen program uses the alternate screen, 'active' and 'screen' both mean that program's screen, and 'history' has no rows."
+                            },
+                            "x": {
+                              "type": "integer",
+                              "description": "The column, counted from 0 at the left edge.",
+                              "minimum": 0
+                            },
+                            "y": {
+                              "type": "integer",
+                              "description": "The row, counted from 0 at the top.",
+                              "minimum": 0
+                            }
+                          }
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "to": {
+                      "type": [
+                        "null",
+                        "string",
+                        "object"
+                      ],
+                      "description": "The last cell, either 'cursor' or a point such as {\"tag\": \"active\", \"x\": 79, \"y\": 23}. If left out, the area ends at the last cell of the live screen.",
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "description": "A cell of the terminal. Either the string 'cursor', which is the cell the cursor is on, or an object such as {\"tag\": \"active\", \"x\": 0, \"y\": 0}."
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "tag": {
+                              "type": "string",
+                              "description": "Where x and y count from. 'active' counts from the top left of the live screen. 'screen' counts from the first row of the scrollback and continues through the live screen. 'history' counts from the first row of the scrollback and ends at the last row above the live screen. While a full-screen program uses the alternate screen, 'active' and 'screen' both mean that program's screen, and 'history' has no rows."
+                            },
+                            "x": {
+                              "type": "integer",
+                              "description": "The column, counted from 0 at the left edge.",
+                              "minimum": 0
+                            },
+                            "y": {
+                              "type": "integer",
+                              "description": "The row, counted from 0 at the top.",
+                              "minimum": 0
+                            }
+                          }
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "rectangle": {
+                      "type": "boolean",
+                      "description": "If true, the area is the block of cells with from and to at opposite corners, such as one column of a full-screen program. If false or left out, the area is every cell from from to to, read like text."
+                    }
+                  },
+                  "description": "Return only this part of the terminal. If left out, the reply holds the whole scrollback and live screen. Both ends are included, and they may be given in either order. If from is left out, the area starts at the first cell of the scrollback. If to is left out, it ends at the last cell of the live screen. For example, {\"from\": {\"tag\": \"active\", \"x\": 0, \"y\": 0}} is only the live screen, and {\"to\": \"cursor\"} is everything up to the cursor. Older servers ignore area and return everything, so the reply may hold more than the area.",
+                  "additionalProperties": false
                 },
                 "trim": {
                   "type": "boolean",
@@ -1292,7 +2539,7 @@
               "properties": {
                 "content": {
                   "type": "string",
-                  "description": "The screen and scrollback in the requested format. If id is set, this is only the first part."
+                  "description": "The screen and scrollback in the requested format, or only the area if the request set one. If id is set, this is only the first part."
                 },
                 "id": {
                   "type": "integer",
@@ -1310,6 +2557,65 @@
               },
               "required": [
                 "content"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "input": {
+            "description": "Send text, pastes, and key presses to the terminal in one write, so no other input can land between them. A paste followed by the enter key submits the text whether or not the program has turned on bracketed paste. If any part is of a kind this server does not know, the call fails and nothing is sent.",
+            "input_schema": {
+              "type": "object",
+              "properties": {
+                "parts": {
+                  "type": [
+                    "null",
+                    "array"
+                  ],
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "text": {
+                        "type": [
+                          "null",
+                          "string"
+                        ],
+                        "description": "Text to send exactly as given, as write sends its data. It may contain escape sequences."
+                      },
+                      "paste": {
+                        "type": [
+                          "null",
+                          "string"
+                        ],
+                        "description": "Text to send as a paste. If the program has turned on bracketed paste, the text is wrapped in paste markers. Otherwise each newline becomes a carriage return. Control characters that could act as commands are replaced with spaces."
+                      },
+                      "key": {
+                        "type": [
+                          "null",
+                          "string"
+                        ],
+                        "description": "A key to press and release, such as enter or ctrl+c, written as in a key binding. It is encoded for the program's keyboard modes and does not trigger key bindings."
+                      }
+                    },
+                    "additionalProperties": false
+                  },
+                  "description": "What to send, in order. Each part has exactly one of text, paste, or key. All parts are sent in one write, so no other input can land between them."
+                }
+              },
+              "required": [
+                "parts"
+              ],
+              "additionalProperties": false
+            },
+            "output_schema": {
+              "type": "object",
+              "properties": {
+                "bytes_written": {
+                  "type": "integer",
+                  "description": "The number of bytes queued once every part was encoded."
+                }
+              },
+              "required": [
+                "bytes_written"
               ],
               "additionalProperties": false
             }
@@ -1869,7 +3175,7 @@
                       },
                       "untrusted_reason": {
                         "type": "string",
-                        "description": "Why Rex doesn't trust the record. 'wrapped': its process runs under a program, such as bwrap, that running the command alone would leave out. 'no_rule': no trust rule names the command. 'program_differs': its process isn't the program the command starts. 'flag_not_listed': its process was started with a flag the rule doesn't list. 'flag_value': a flag's values don't fit the rule. 'word_excepted': its process was started with a subcommand, such as run in crush run, that the rule lists in except because it means there is no interactive session. 'flags_differ': the command goes on after the part the rule names, and the rule allows nothing there. 'extra_argument': a detected program's command line has an argument that the rule doesn't name. 'dir_not_allowed': the command would start outside the directories the rule allows. 'launch_unreadable': the server couldn't read its process's command line. 'config_incomplete': init.lua failed before it finished loading, so nothing is trusted. Treat a value you don't know as not trusted, for a reason you can't name. Left out when there is no reason to give."
+                        "description": "Why Rex doesn't trust the record. 'wrapped': its process runs under a program, such as bwrap, that running the command alone would leave out. 'no_rule': no trust rule names the command. 'program_differs': its process isn't the program the command starts, or the command starts with a path that ends in the program's name but leads to a file other than the one its process runs. 'program_not_found': no absolute entry of the PATH its process was started with holds the command's program, or that PATH couldn't be read and the process the shell started isn't named after the program. 'program_in_dir': every file that PATH finds for the program lies inside the directory the command starts in, and none of them is the running program. 'flag_not_listed': its process was started with a flag the rule doesn't list. 'flag_value': a flag's values don't fit the rule. 'word_excepted': its process was started with a subcommand, such as run in crush run, that the rule lists in except because it means there is no interactive session. 'flags_differ': the command goes on after the part the rule names, and the rule allows nothing there. 'extra_argument': a detected program's command line has an argument that the rule doesn't name. 'dir_not_allowed': the command would start outside the directories the rule allows. 'launch_unreadable': the server couldn't read its process's command line. 'config_incomplete': init.lua failed before it finished loading, so nothing is trusted. Treat a value you don't know as not trusted, for a reason you can't name. Left out when there is no reason to give."
                       },
                       "command": {
                         "type": "array",
@@ -1891,6 +3197,10 @@
                           "type": "string"
                         },
                         "description": "The environment variables a restart would set for command, as NAME=value entries sorted by name. Set only for a trusted record, and left out when there are none. Rex reads them from the environment the process was started with, and the trust rule decides which of them come back. A value can hold a secret, so don't log it."
+                      },
+                      "program_path": {
+                        "type": "string",
+                        "description": "The absolute path of the file a restart runs for the first element of command, such as /opt/homebrew/bin/codex. Rex either found it in the PATH the process was started with, or took it from the start of the reported command after checking that it leads to the running program. Set only for a trusted record whose command starts with a bare name, and left out otherwise."
                       }
                     },
                     "required": [
@@ -2052,6 +3362,12 @@
             "output_schema": {
               "type": "object",
               "additionalProperties": false
+            },
+            "action": {
+              "title": "Reset Terminal",
+              "description": "Return the terminal to its starting state and clear the screen and scrollback.",
+              "category": "Pane",
+              "keywords": "terminal reset clear scrollback emulator can ris"
             },
             "actions": [
               {
@@ -2559,7 +3875,15 @@
               }
             },
             "additionalProperties": false
-          }
+          },
+          "ui": [
+            "terminal"
+          ],
+          "drop": [
+            "file",
+            "directory",
+            "text/plain"
+          ]
         }
       ]
     },
@@ -2713,6 +4037,987 @@
             },
             "additionalProperties": false
           }
+        }
+      ]
+    },
+    {
+      "name": "com.superlogical.viewer",
+      "title": "Viewer",
+      "description": "Shows a file on the machine where the block is running.",
+      "api": {
+        "methods": {
+          "clear_filter": {
+            "description": "Remove the filter, and show the whole list again. The call fails with the error code conflict if the list has no filter.",
+            "input_schema": {
+              "type": "object",
+              "additionalProperties": false
+            },
+            "output_schema": {
+              "type": "object",
+              "additionalProperties": false
+            },
+            "action": {
+              "title": "Clear Filter",
+              "description": "Show the whole list again."
+            }
+          },
+          "close": {
+            "description": "Close the viewer, and with it the block.",
+            "input_schema": {
+              "type": "object",
+              "additionalProperties": false
+            },
+            "output_schema": {
+              "type": "object",
+              "additionalProperties": false
+            },
+            "action": {
+              "title": "Close Viewer",
+              "description": "Close the viewer."
+            }
+          },
+          "drop": {
+            "description": "Tells the block that items were dropped on the cell at. Leave at out for a drop with no position, such as a paste. The output is empty when the block needs nothing more. An error with the code refused means the block declined the items, and its message says why. Call it only on a block whose flavor lists drop.",
+            "input_schema": {
+              "type": "object",
+              "properties": {
+                "at": {
+                  "type": [
+                    "null",
+                    "object"
+                  ],
+                  "properties": {
+                    "x": {
+                      "type": "integer",
+                      "description": "The column, counting from 0 at the block's left edge."
+                    },
+                    "y": {
+                      "type": "integer",
+                      "description": "The row, counting from 0 at the block's top edge."
+                    }
+                  },
+                  "description": "The cell the items were dropped on, counted as in a mouse event. Left out when the drop has no position, as for a paste or a picked attachment. A drop with no position is not a drop on the top left cell.",
+                  "required": [
+                    "x",
+                    "y"
+                  ],
+                  "additionalProperties": false
+                },
+                "items": {
+                  "type": [
+                    "null",
+                    "array"
+                  ],
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "description": "What the item is: file, directory or data. Treat any other value as data."
+                      },
+                      "name": {
+                        "type": "string",
+                        "description": "A single file name, such as report.pdf, never a path. Left out for data with no name."
+                      },
+                      "mime": {
+                        "type": "string",
+                        "description": "The media type without parameters, such as application/pdf. For a file it is usually guessed from the name. Left out when it is not known."
+                      },
+                      "size": {
+                        "type": [
+                          "null",
+                          "integer"
+                        ],
+                        "description": "The size in bytes. Left out when it is not known, as for a folder. An empty file has a size of 0."
+                      },
+                      "path": {
+                        "type": "string",
+                        "description": "The absolute path of the item on the machine that holds it: the source block's machine, or the client's own for an item from the client. Send it to a target only when the target block has the same host_id as that machine. Even then it is only a hint."
+                      },
+                      "data": {
+                        "type": "string",
+                        "description": "Small content such as text, base64 encoded. At most 64 KiB in total for all the items of one drag.",
+                        "contentEncoding": "base64"
+                      },
+                      "ref": {
+                        "type": "string",
+                        "description": "A data ref on the source block that serves the item's content. Never forward it to the target."
+                      }
+                    },
+                    "required": [
+                      "kind"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "description": "The dropped items, from a source block's drag output or from the client's own machine. Include path only when the target block has the same host_id as the machine that holds the item. Never include ref."
+                }
+              },
+              "additionalProperties": false
+            },
+            "output_schema": {
+              "type": "object",
+              "properties": {
+                "send": {
+                  "type": [
+                    "null",
+                    "array"
+                  ],
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "item": {
+                        "type": "integer",
+                        "description": "The index of the item in the drop input's items."
+                      },
+                      "ref": {
+                        "type": "string",
+                        "description": "The data ref on the target block to send the item's content to."
+                      }
+                    },
+                    "required": [
+                      "item",
+                      "ref"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "description": "The items whose content the target wants, each with the data ref to send it to. Left out when the target needs nothing more."
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "filter": {
+            "description": "Show only the names in the list that contain the given text. If the list was hidden, this also shows it. The file on the screen does not change, even if its name does not match. The filter stays until clear_filter is called or the viewer gets another list. The call fails with the error code conflict if there is no list.",
+            "input_schema": {
+              "type": "object",
+              "properties": {
+                "text": {
+                  "type": "string",
+                  "description": "The text that a name must contain to stay in the list. Case does not matter. To show every name again, call clear_filter."
+                }
+              },
+              "required": [
+                "text"
+              ],
+              "additionalProperties": false
+            },
+            "output_schema": {
+              "type": "object",
+              "additionalProperties": false
+            },
+            "action": {
+              "title": "Filter List",
+              "description": "Show only the names that contain some text."
+            }
+          },
+          "go_parent": {
+            "description": "Go back from a file to the archive or folder that it is in. The call fails with the error code conflict if the viewer has not gone into an archive or folder.",
+            "input_schema": {
+              "type": "object",
+              "additionalProperties": false
+            },
+            "output_schema": {
+              "type": "object",
+              "additionalProperties": false
+            },
+            "action": {
+              "title": "Go Back Out",
+              "description": "Show the archive or folder that this file is in."
+            }
+          },
+          "half_page_down": {
+            "description": "Scroll down half a page. The call fails with the error code conflict if there is nothing to scroll, or while a view is loading.",
+            "input_schema": {
+              "type": "object",
+              "additionalProperties": false
+            },
+            "output_schema": {
+              "type": "object",
+              "additionalProperties": false
+            },
+            "action": {
+              "title": "Half Page Down",
+              "description": "Scroll down half a page.",
+              "repeats": true
+            }
+          },
+          "half_page_up": {
+            "description": "Scroll up half a page. The call fails with the error code conflict if there is nothing to scroll, or while a view is loading.",
+            "input_schema": {
+              "type": "object",
+              "additionalProperties": false
+            },
+            "output_schema": {
+              "type": "object",
+              "additionalProperties": false
+            },
+            "action": {
+              "title": "Half Page Up",
+              "description": "Scroll up half a page.",
+              "repeats": true
+            }
+          },
+          "next_view": {
+            "description": "Show the file in the next view that can show it. After the last view comes the first one. The call returns before the view has loaded. It fails with the error code conflict if no other view can show the file, or if the viewer has not found the type of the file yet.",
+            "input_schema": {
+              "type": "object",
+              "additionalProperties": false
+            },
+            "output_schema": {
+              "type": "object",
+              "additionalProperties": false
+            },
+            "action": {
+              "title": "Next View",
+              "description": "Show this file in the next view."
+            }
+          },
+          "open": {
+            "description": "Shows items in the block, starting with the one at index. The output is empty if the block accepts them. It sets declined if another block should be tried instead. An error with the code refused means the block can't show them, and its message says why. Call it only on a block whose flavor lists open.",
+            "input_schema": {
+              "type": "object",
+              "properties": {
+                "items": {
+                  "type": [
+                    "null",
+                    "array"
+                  ],
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "description": "What the item is: file or directory. Decline an item of any other kind."
+                      },
+                      "name": {
+                        "type": "string",
+                        "description": "The item's file name, such as report.csv, never a path."
+                      },
+                      "mime": {
+                        "type": "string",
+                        "description": "The media type without parameters, such as text/csv, or inode/directory for a directory. The server determines it only for the item at index, from the name and content, and uses it to choose the block. Use it to choose a parser, and do not inspect the file to work out a different type. Left out when it is not known, as for every other item."
+                      },
+                      "path": {
+                        "type": "string",
+                        "description": "The item's absolute path on the machine where the block runs. Every file and directory has one. Only the item at index is known to exist. Expect any other item to be gone, changed or unreadable."
+                      },
+                      "size": {
+                        "type": [
+                          "null",
+                          "integer"
+                        ],
+                        "description": "The size in bytes. The file may have changed since the server read it. Left out when it is not known, as for a directory. An empty file has a size of 0."
+                      }
+                    },
+                    "required": [
+                      "kind"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "description": "The items to show, in order. Send at least one. Send only one if the flavor's claim does not set many."
+                },
+                "index": {
+                  "type": "integer",
+                  "description": "The position in items of the item to show first, counting from 0."
+                }
+              },
+              "additionalProperties": false
+            },
+            "output_schema": {
+              "type": "object",
+              "properties": {
+                "declined": {
+                  "type": "boolean",
+                  "description": "True if the block declined the items and another block should be tried. This is not an error. Left out when the block accepted them."
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "open_entry": {
+            "description": "Go into the archive or folder on the screen, and show one of the files in it. That is the file that was shown last, or the first one. The call returns before the file has loaded. It fails with the error code conflict if there is nothing to go into, and with the error code refused if the archive or folder is itself inside another one.",
+            "input_schema": {
+              "type": "object",
+              "additionalProperties": false
+            },
+            "output_schema": {
+              "type": "object",
+              "additionalProperties": false
+            },
+            "action": {
+              "title": "Go Inside",
+              "description": "Show a file in this archive or folder."
+            }
+          },
+          "page_down": {
+            "description": "Scroll down one page. The call fails with the error code conflict if there is nothing to scroll, or while a view is loading.",
+            "input_schema": {
+              "type": "object",
+              "additionalProperties": false
+            },
+            "output_schema": {
+              "type": "object",
+              "additionalProperties": false
+            },
+            "action": {
+              "title": "Page Down",
+              "description": "Scroll down one page.",
+              "repeats": true
+            }
+          },
+          "page_up": {
+            "description": "Scroll up one page. The call fails with the error code conflict if there is nothing to scroll, or while a view is loading.",
+            "input_schema": {
+              "type": "object",
+              "additionalProperties": false
+            },
+            "output_schema": {
+              "type": "object",
+              "additionalProperties": false
+            },
+            "action": {
+              "title": "Page Up",
+              "description": "Scroll up one page.",
+              "repeats": true
+            }
+          },
+          "previous_view": {
+            "description": "Show the file in the previous view that can show it. Before the first view comes the last one. The call returns before the view has loaded. It fails with the error code conflict if no other view can show the file, or if the viewer has not found the type of the file yet.",
+            "input_schema": {
+              "type": "object",
+              "additionalProperties": false
+            },
+            "output_schema": {
+              "type": "object",
+              "additionalProperties": false
+            },
+            "action": {
+              "title": "Previous View",
+              "description": "Show this file in the previous view."
+            }
+          },
+          "reload": {
+            "description": "Read the file again. This also finds its type again, in case the file has changed. The view keeps its position. The call returns before the file has loaded. It fails with the error code conflict if there is no file to read.",
+            "input_schema": {
+              "type": "object",
+              "additionalProperties": false
+            },
+            "output_schema": {
+              "type": "object",
+              "additionalProperties": false
+            },
+            "action": {
+              "title": "Reload File",
+              "description": "Read this file again."
+            }
+          },
+          "scroll_down": {
+            "description": "Scroll down one row. The call fails with the error code conflict if there is nothing to scroll, or while a view is loading.",
+            "input_schema": {
+              "type": "object",
+              "additionalProperties": false
+            },
+            "output_schema": {
+              "type": "object",
+              "additionalProperties": false
+            },
+            "action": {
+              "title": "Scroll Down",
+              "description": "Scroll down one row.",
+              "repeats": true
+            }
+          },
+          "scroll_left": {
+            "description": "Scroll half the width of the pane to the left. The call fails with the error code conflict if there is nothing to scroll, or while a view is loading.",
+            "input_schema": {
+              "type": "object",
+              "additionalProperties": false
+            },
+            "output_schema": {
+              "type": "object",
+              "additionalProperties": false
+            },
+            "action": {
+              "title": "Scroll Left",
+              "description": "Scroll half the width of the pane to the left.",
+              "repeats": true
+            }
+          },
+          "scroll_right": {
+            "description": "Scroll half the width of the pane to the right. The call fails with the error code conflict if there is nothing to scroll, or while a view is loading.",
+            "input_schema": {
+              "type": "object",
+              "additionalProperties": false
+            },
+            "output_schema": {
+              "type": "object",
+              "additionalProperties": false
+            },
+            "action": {
+              "title": "Scroll Right",
+              "description": "Scroll half the width of the pane to the right.",
+              "repeats": true
+            }
+          },
+          "scroll_to_bottom": {
+            "description": "Go to the end of the file. The call fails with the error code conflict if there is nothing to scroll, or while a view is loading.",
+            "input_schema": {
+              "type": "object",
+              "additionalProperties": false
+            },
+            "output_schema": {
+              "type": "object",
+              "additionalProperties": false
+            },
+            "action": {
+              "title": "Go to End",
+              "description": "Go to the end of the file."
+            }
+          },
+          "scroll_to_top": {
+            "description": "Go to the start of the file. The call fails with the error code conflict if there is nothing to scroll, or while a view is loading.",
+            "input_schema": {
+              "type": "object",
+              "additionalProperties": false
+            },
+            "output_schema": {
+              "type": "object",
+              "additionalProperties": false
+            },
+            "action": {
+              "title": "Go to Start",
+              "description": "Go to the start of the file."
+            }
+          },
+          "scroll_up": {
+            "description": "Scroll up one row. The call fails with the error code conflict if there is nothing to scroll, or while a view is loading.",
+            "input_schema": {
+              "type": "object",
+              "additionalProperties": false
+            },
+            "output_schema": {
+              "type": "object",
+              "additionalProperties": false
+            },
+            "action": {
+              "title": "Scroll Up",
+              "description": "Scroll up one row.",
+              "repeats": true
+            }
+          },
+          "select_first": {
+            "description": "Show the first file in the list. The list holds the items that the viewer was given, or the contents of an archive or folder. The call returns before the file has loaded. It fails with the error code conflict if there is no list, or no file to move to.",
+            "input_schema": {
+              "type": "object",
+              "additionalProperties": false
+            },
+            "output_schema": {
+              "type": "object",
+              "additionalProperties": false
+            },
+            "action": {
+              "title": "First File",
+              "description": "Show the first file in the list."
+            }
+          },
+          "select_last": {
+            "description": "Show the last file in the list. The list holds the items that the viewer was given, or the contents of an archive or folder. The call returns before the file has loaded. It fails with the error code conflict if there is no list, or no file to move to.",
+            "input_schema": {
+              "type": "object",
+              "additionalProperties": false
+            },
+            "output_schema": {
+              "type": "object",
+              "additionalProperties": false
+            },
+            "action": {
+              "title": "Last File",
+              "description": "Show the last file in the list."
+            }
+          },
+          "select_next": {
+            "description": "Show the next file in the list. The list holds the items that the viewer was given, or the contents of an archive or folder. The call returns before the file has loaded. It fails with the error code conflict if there is no list, or no file to move to.",
+            "input_schema": {
+              "type": "object",
+              "additionalProperties": false
+            },
+            "output_schema": {
+              "type": "object",
+              "additionalProperties": false
+            },
+            "action": {
+              "title": "Next File",
+              "description": "Show the next file in the list.",
+              "repeats": true
+            }
+          },
+          "select_previous": {
+            "description": "Show the previous file in the list. The list holds the items that the viewer was given, or the contents of an archive or folder. The call returns before the file has loaded. It fails with the error code conflict if there is no list, or no file to move to.",
+            "input_schema": {
+              "type": "object",
+              "additionalProperties": false
+            },
+            "output_schema": {
+              "type": "object",
+              "additionalProperties": false
+            },
+            "action": {
+              "title": "Previous File",
+              "description": "Show the previous file in the list.",
+              "repeats": true
+            }
+          },
+          "shortcuts": {
+            "description": "List what a person can do in the block now, and the keys for it.",
+            "input_schema": {
+              "type": "object",
+              "additionalProperties": false
+            },
+            "output_schema": {
+              "type": "object",
+              "properties": {
+                "actions": {
+                  "type": [
+                    "null",
+                    "array"
+                  ],
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "method": {
+                        "type": "string",
+                        "description": "The method that performs the action."
+                      },
+                      "args": {
+                        "type": "object",
+                        "description": "The arguments to call the method with. Left out if the action supplies none, even if the method requires some."
+                      },
+                      "title": {
+                        "type": "string",
+                        "description": "What the action does, in a few words."
+                      },
+                      "description": {
+                        "type": "string",
+                        "description": "What the action does, in more detail."
+                      },
+                      "category": {
+                        "type": "string",
+                        "description": "A heading that groups related actions."
+                      },
+                      "keys": {
+                        "type": [
+                          "null",
+                          "array"
+                        ],
+                        "items": {
+                          "type": "string"
+                        },
+                        "description": "The keys that perform the action now, such as r or ctrl+c."
+                      },
+                      "checked": {
+                        "type": "boolean",
+                        "description": "True if the action turns something on or off, and it is on now."
+                      },
+                      "disabled_reason": {
+                        "type": "string",
+                        "description": "Why the action cannot run now. Left out if it can run."
+                      }
+                    },
+                    "required": [
+                      "method",
+                      "title"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "description": "What a person can do in the block now. An action can be listed more than once, with different arguments."
+                }
+              },
+              "required": [
+                "actions"
+              ],
+              "additionalProperties": false
+            },
+            "action": {
+              "title": "Keyboard Shortcuts",
+              "description": "List what a person can do in the block now, and the keys for it."
+            }
+          },
+          "show_view": {
+            "description": "Show the file in the view with the given name. The call returns before the view has loaded. It fails with the error code conflict if the view cannot show the file, or if the viewer has not found the type of the file yet.",
+            "input_schema": {
+              "type": "object",
+              "properties": {
+                "view": {
+                  "type": "string",
+                  "description": "The view to show: image, table, json, archive, folder, text, hex or info."
+                }
+              },
+              "required": [
+                "view"
+              ],
+              "additionalProperties": false
+            },
+            "output_schema": {
+              "type": "object",
+              "additionalProperties": false
+            },
+            "action": {
+              "title": "Show View",
+              "description": "Show this file in another view."
+            }
+          },
+          "toggle_header": {
+            "description": "Use the first row of a table as the header, or as data. The call fails with the error code conflict if the view on the screen does not have this setting, or while a view is loading.",
+            "input_schema": {
+              "type": "object",
+              "additionalProperties": false
+            },
+            "output_schema": {
+              "type": "object",
+              "additionalProperties": false
+            },
+            "action": {
+              "title": "Toggle Table Header",
+              "description": "Use the first row of a table as the header, or as data."
+            }
+          },
+          "toggle_hex": {
+            "description": "Show the bytes of the file in the hex view. If the hex view is on the screen already, go back to the view that was shown before it. The call returns before the view has loaded. It fails with the error code conflict if the hex view cannot show the file, or if the viewer has not found the type of the file yet.",
+            "input_schema": {
+              "type": "object",
+              "additionalProperties": false
+            },
+            "output_schema": {
+              "type": "object",
+              "additionalProperties": false
+            },
+            "action": {
+              "title": "Toggle Hex",
+              "description": "Show this file as hex, or go back to the last view."
+            }
+          },
+          "toggle_inspector": {
+            "description": "Show the details of the file next to the main pane, or hide them if they are shown. If the block is too narrow, the details appear once there is room. The call fails with the error code conflict if the viewer is empty.",
+            "input_schema": {
+              "type": "object",
+              "additionalProperties": false
+            },
+            "output_schema": {
+              "type": "object",
+              "additionalProperties": false
+            },
+            "action": {
+              "title": "Toggle Details",
+              "description": "Show or hide the details of this file."
+            }
+          },
+          "toggle_line_numbers": {
+            "description": "Show or hide the line numbers. The call fails with the error code conflict if the view on the screen does not have this setting, or while a view is loading.",
+            "input_schema": {
+              "type": "object",
+              "additionalProperties": false
+            },
+            "output_schema": {
+              "type": "object",
+              "additionalProperties": false
+            },
+            "action": {
+              "title": "Toggle Line Numbers",
+              "description": "Show or hide the line numbers."
+            }
+          },
+          "toggle_navigator": {
+            "description": "Show the list of files next to the main pane, or hide it if it is shown. If the block is too narrow, the list appears once there is room. The call fails with the error code conflict if there is no list, or if the list is already waiting for room.",
+            "input_schema": {
+              "type": "object",
+              "additionalProperties": false
+            },
+            "output_schema": {
+              "type": "object",
+              "additionalProperties": false
+            },
+            "action": {
+              "title": "Toggle File List",
+              "description": "Show or hide the list of files."
+            }
+          },
+          "toggle_wrap": {
+            "description": "Turn line wrapping on or off. The call fails with the error code conflict if the view on the screen does not have this setting, or while a view is loading.",
+            "input_schema": {
+              "type": "object",
+              "additionalProperties": false
+            },
+            "output_schema": {
+              "type": "object",
+              "additionalProperties": false
+            },
+            "action": {
+              "title": "Toggle Line Wrapping",
+              "description": "Turn line wrapping on or off."
+            }
+          }
+        },
+        "keys": [
+          {
+            "key": "]",
+            "action": "select_next",
+            "title": "Next File"
+          },
+          {
+            "key": "[",
+            "action": "select_previous",
+            "title": "Previous File"
+          },
+          {
+            "key": "{",
+            "action": "select_first",
+            "title": "First File"
+          },
+          {
+            "key": "}",
+            "action": "select_last",
+            "title": "Last File"
+          },
+          {
+            "key": "n",
+            "action": "toggle_navigator",
+            "title": "Toggle File List"
+          },
+          {
+            "key": "esc",
+            "action": "clear_filter",
+            "title": "Clear Filter"
+          },
+          {
+            "key": "/",
+            "action": "filter",
+            "title": "Filter List"
+          },
+          {
+            "key": "enter",
+            "action": "open_entry",
+            "title": "Go Inside"
+          },
+          {
+            "key": "backspace",
+            "action": "go_parent",
+            "title": "Go Back Out"
+          },
+          {
+            "key": "tab",
+            "action": "next_view",
+            "title": "Next View"
+          },
+          {
+            "key": "shift+tab",
+            "action": "previous_view",
+            "title": "Previous View"
+          },
+          {
+            "key": "ctrl+shift+tab",
+            "action": "previous_view",
+            "title": "Previous View"
+          },
+          {
+            "key": "x",
+            "action": "toggle_hex",
+            "title": "Toggle Hex"
+          },
+          {
+            "key": "i",
+            "action": "toggle_inspector",
+            "title": "Toggle Details"
+          },
+          {
+            "key": "w",
+            "action": "toggle_wrap",
+            "title": "Toggle Line Wrapping"
+          },
+          {
+            "key": "#",
+            "action": "toggle_line_numbers",
+            "title": "Toggle Line Numbers"
+          },
+          {
+            "key": "t",
+            "action": "toggle_header",
+            "title": "Toggle Table Header"
+          },
+          {
+            "key": "j",
+            "action": "scroll_down",
+            "title": "Scroll Down"
+          },
+          {
+            "key": "down",
+            "action": "scroll_down",
+            "title": "Scroll Down"
+          },
+          {
+            "key": "k",
+            "action": "scroll_up",
+            "title": "Scroll Up"
+          },
+          {
+            "key": "up",
+            "action": "scroll_up",
+            "title": "Scroll Up"
+          },
+          {
+            "key": "pgdown",
+            "action": "page_down",
+            "title": "Page Down"
+          },
+          {
+            "key": "space",
+            "action": "page_down",
+            "title": "Page Down"
+          },
+          {
+            "key": "ctrl+f",
+            "action": "page_down",
+            "title": "Page Down"
+          },
+          {
+            "key": "ctrl+F",
+            "action": "page_down",
+            "title": "Page Down"
+          },
+          {
+            "key": "pgup",
+            "action": "page_up",
+            "title": "Page Up"
+          },
+          {
+            "key": "b",
+            "action": "page_up",
+            "title": "Page Up"
+          },
+          {
+            "key": "ctrl+b",
+            "action": "page_up",
+            "title": "Page Up"
+          },
+          {
+            "key": "ctrl+B",
+            "action": "page_up",
+            "title": "Page Up"
+          },
+          {
+            "key": "ctrl+d",
+            "action": "half_page_down",
+            "title": "Half Page Down"
+          },
+          {
+            "key": "ctrl+D",
+            "action": "half_page_down",
+            "title": "Half Page Down"
+          },
+          {
+            "key": "ctrl+u",
+            "action": "half_page_up",
+            "title": "Half Page Up"
+          },
+          {
+            "key": "ctrl+U",
+            "action": "half_page_up",
+            "title": "Half Page Up"
+          },
+          {
+            "key": "g",
+            "action": "scroll_to_top",
+            "title": "Go to Start"
+          },
+          {
+            "key": "home",
+            "action": "scroll_to_top",
+            "title": "Go to Start"
+          },
+          {
+            "key": "G",
+            "action": "scroll_to_bottom",
+            "title": "Go to End"
+          },
+          {
+            "key": "end",
+            "action": "scroll_to_bottom",
+            "title": "Go to End"
+          },
+          {
+            "key": "h",
+            "action": "scroll_left",
+            "title": "Scroll Left"
+          },
+          {
+            "key": "left",
+            "action": "scroll_left",
+            "title": "Scroll Left"
+          },
+          {
+            "key": "l",
+            "action": "scroll_right",
+            "title": "Scroll Right"
+          },
+          {
+            "key": "right",
+            "action": "scroll_right",
+            "title": "Scroll Right"
+          },
+          {
+            "key": "R",
+            "action": "reload",
+            "title": "Reload File"
+          },
+          {
+            "key": "q",
+            "action": "close",
+            "title": "Close Viewer"
+          },
+          {
+            "key": "esc",
+            "action": "close",
+            "title": "Close Viewer"
+          },
+          {
+            "key": "?",
+            "action": "shortcuts",
+            "title": "Keyboard Shortcuts"
+          }
+        ]
+      },
+      "flavors": [
+        {
+          "name": "file",
+          "flavor": "com.superlogical.viewer.file",
+          "title": "Viewer",
+          "description": "Shows one file from the machine where the block is running, as text, as hex, or as a card with its type, size, time and mode. For a folder, or a zip, tar or tar.gz archive, it lists what is inside and can show each file. It never changes the file. Drop another file on it to show that one instead.",
+          "options_schema": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string",
+                "description": "The file or folder to show: an absolute path, or one starting with ~ for the home directory. On Windows, /C:/x means C:\\x. If the file does not exist or cannot be read, the block shows the reason. If path is left out, the block stays empty until its open method is called or a file is dropped on it."
+              }
+            },
+            "additionalProperties": false
+          },
+          "ui": [
+            "terminal"
+          ],
+          "drop": [
+            "file",
+            "directory",
+            "text/plain"
+          ],
+          "open": [
+            {
+              "types": [
+                "*/*"
+              ],
+              "rank": "fallback",
+              "many": true
+            }
+          ]
         }
       ]
     }
